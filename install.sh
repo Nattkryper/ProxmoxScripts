@@ -11,14 +11,20 @@ source "$ROOT/lib/ui.sh"
 # shellcheck source=lxc/plan.sh
 source "$ROOT/lxc/plan.sh"
 
+# shellcheck source=lxc/adguard-home.sh
+source "$ROOT/lxc/adguard-home.sh"
+
 usage() {
-  printf '%s\n' 'Usage: bash install.sh [--dry-run | --help]' \
-    'Open the read-only Proxmox VE 9 planning menu. All plans are dry runs.'
+  printf '%s\n' 'Usage: bash install.sh [--dry-run | --apply | --help]' \
+    'Open the Proxmox VE 9 menu. Dry run is the default. Apply requires confirmation.'
 }
 
+[[ $# -le 1 ]] || { usage >&2; exit 2; }
+APPLY=0
 case "${1:-}" in
   --help|-h) usage; exit 0 ;;
-  --dry-run|'') [[ $# -le 1 ]] || { usage >&2; exit 2; } ;;
+  --dry-run|'') ;;
+  --apply) APPLY=1 ;;
   *) usage >&2; exit 2 ;;
 esac
 
@@ -31,7 +37,7 @@ host_preflight || exit 1
 
 while true; do
   status=0
-  choice=$(choose 'Development preview' host lxc vm tools exit) || status=$?
+  choice=$(choose 'Proxmox VE 9' host lxc adguard-home vm tools exit) || status=$?
   case "$status" in
     1|255) exit 0 ;;
     0) ;;
@@ -39,7 +45,8 @@ while true; do
   esac
   case "$choice" in
     host) dialog --msgbox "$HOST_VERSION" 10 72 || status=$? ;;
-    lxc) lxc_plan || status=$? ;;
+    lxc) lxc_plan debian || status=$? ;;
+    adguard-home) lxc_plan adguard-home || status=$? ;;
     vm|tools) dialog --msgbox 'This category is planned.' 10 72 || status=$? ;;
     exit) exit 0 ;;
   esac
