@@ -1,11 +1,29 @@
-# Development principles
+# Developing ProxmoxScripts
 
-- Target Proxmox VE 9 initially, with Debian 12 and 13 guests.
-- Native unprivileged LXC by default; no unnecessary nesting or privileges.
-- Discover storage and networking rather than hardcoding personal values.
-- Preview changes and obtain confirmation before modifying the host.
-- Use official upstream sources, verify signatures or checksums when available, and pin versions.
-- No third-party helper scripts or hidden telemetry.
-- Validate Bash syntax and run ShellCheck before release; test in a disposable Proxmox environment.
+Phase 1 targets Proxmox VE 9 and previews unprivileged Debian 12 and 13 LXCs. VM and host utility entries are reserved for future modules. Live integration testing and stable releases are pending.
 
-Current status: read-only menu preview; no live Proxmox testing or production release.
+## Framework
+
+- `install.sh` checks terminal and host prerequisites, then dispatches to the selected category.
+- `lib/common.sh` provides dependency checks and logging to stderr. Log fixed messages and validated non-secret context. Keep raw API errors, credentials, and user input out of logs.
+- `lib/host.sh` wraps read-only `pvesh get` calls and checks the host version. Discovery uses local node storage status, stored template volumes, active Linux or OVS bridges, and the cluster next-ID API.
+- `lib/config.py` parses API results and validates configuration data with Python's standard library. The IPv4 planner supports DHCP and static CIDR addresses with an optional same-subnet gateway. VLAN validation checks the tag range. Confirm VLAN reachability separately.
+- `lib/ui.sh` wraps Whiptail and checks menu selections against offered choices. Exit code 1 or 255 from Whiptail follows the cancellation path. Whiptail uses 255 for Escape and some dialog failures.
+- `lxc/plan.sh` combines discovery, interaction, validation, final guest ID and capacity checks, and the preview. Discovery is a snapshot and does not reserve resources.
+- `bootstrap.sh` stages a fixed list of first-party files from the reviewed revision. Update the list and its mocked tests when a new runtime file is introduced.
+
+For future applications, put application-specific logic in `lxc/`, `vm/`, or `tools/` and add explicit menu dispatch. Keep shared discovery and validation in `lib/`. Keep execution separate from planning. An executor will need exact command previews, explicit confirmation, permission checks, and a second resource and collision check immediately before creating anything. It must handle concurrent claims safely and scope any rollback to resources created by that invocation.
+
+The planner makes no Proxmox changes, so running or cancelling a plan requires no recovery. If discovery fails, check the command availability, node or cluster health, and your access to the local API. If no choices appear, verify active storage, a compatible stored template, and an active bridge using the Proxmox UI.
+
+## Validation
+
+Run from the checkout with Bash, ShellCheck, Python 3, util-linux `script`, and coreutils.
+
+```bash
+bash tests/run.sh
+```
+
+The runner checks all shell files with Bash syntax and ShellCheck, then runs configuration and workflow tests. The tests use a pseudo-terminal with mocked host commands and Whiptail, and simulate network downloads locally. GitHub Actions runs the same runner. Test real dialogs, API responses, storage, and network configurations on a disposable Proxmox VE 9 host before implementing guest creation.
+
+The first application module planned is AdGuard Home, using an unprivileged LXC and verified official upstream artifacts.
