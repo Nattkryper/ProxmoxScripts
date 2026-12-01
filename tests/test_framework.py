@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 VALID = ["101", "debian-101", "2", "1024", "8", "vmbr0", "dhcp", "", "",
-         "Etc/UTC", "local-lvm", "local:vztmpl/debian-13-standard.tar.zst"]
+         "Etc/UTC", "local-lvm", "local:vztmpl/debian-13-standard_13.1-1_amd64.tar.zst"]
 
 
 def config(*args, data=None):
@@ -53,6 +53,8 @@ class WorkflowTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.root}:/usr/bin:/bin",
                         TERM="xterm", STATE=str(self.root), PROJECT=str(ROOT), TMPDIR=self.temp.name)
         self.mock("hostname", "echo pve-test")
+        self.mock("id", 'echo "${TEST_UID:-0}"')
+        self.mock("dpkg", "echo amd64")
         self.mock("pveversion", 'echo "${PVE_VERSION:-pve-manager/9.0.0/mock}"')
         self.mock("pvesh", r'''
 printf '%s\n' "$*" >> "$STATE/api"
@@ -61,11 +63,12 @@ printf '%s\n' "$*" >> "$STATE/api"
 case "$2" in
   /cluster/nextid)
     [[ ${3:-} != --vmid || ${4:-} != "${OCCUPIED:-}" ]] || exit 1
+    if [[ ${3:-} == --vmid && ${CLAIM_ON_FETCH:-0} == 1 && -f $STATE/fetched ]]; then exit 1; fi
     if [[ ${3:-} == --vmid ]]; then echo "$4"; else echo 101; fi ;;
   /nodes/pve-test/storage)
     printf '[{"storage":"local-lvm","active":1,"enabled":1,"content":"rootdir","avail":%s},{"storage":"local","active":1,"enabled":1,"content":"iso,vztmpl"},{"storage":"offline","active":0,"enabled":1,"content":"rootdir,vztmpl","avail":99999999999}]\n' "${FREE_BYTES:-100000000000}" ;;
   /nodes/pve-test/storage/local/content)
-    echo '[{"volid":"local:vztmpl/debian-13-standard.tar.zst"},{"volid":"local:vztmpl/ubuntu-24.tar.zst"}]' ;;
+    echo '[{"volid":"local:vztmpl/debian-13-standard_13.1-1_amd64.tar.zst"},{"volid":"local:vztmpl/ubuntu-24.tar.zst"}]' ;;
   /nodes/pve-test/network)
     if [[ ${NO_BRIDGES:-} == 1 ]]; then echo "[]"; exit 0; fi
     echo '[{"iface":"vmbr0","active":1,"type":"bridge"},{"iface":"eth0","active":1,"type":"eth"},{"iface":"vmbr1","active":0,"type":"bridge"}]' ;;
@@ -75,6 +78,11 @@ esac
         self.mock("whiptail", r'''
 printf '%s\n' "$*" >> "$STATE/dialog"
 case "$3" in
+  --textbox) cat -- "$4" >> "$STATE/preview" ;;
+  --defaultno)
+    IFS= read -r answer < "$STATE/queue"
+    sed -i '1d' "$STATE/queue"
+    [[ $answer == yes ]] || exit 1 ;;
   --menu|--inputbox)
     IFS= read -r answer < "$STATE/queue"
     sed -i '1d' "$STATE/queue"
@@ -98,10 +106,11 @@ esac
         return subprocess.run(args, cwd=ROOT, env=self.env, stdin=subprocess.DEVNULL,
                               text=True, capture_output=True, timeout=15)
 
-    def menu(self, *answers):
+    def menu(self, *answers, apply=False, expect_mutation=False):
         (self.root / "queue").write_text("\n".join(answers) + "\n")
-        result = self.run_script("script", "-qec", "bash install.sh --dry-run", "/dev/null")
-        self.assertFalse((self.root / "mutation").exists())
+        flag = "--apply" if apply else "--dry-run"
+        result = self.run_script("script", "-qec", f"bash install.sh {flag}", "/dev/null")
+        self.assertEqual((self.root / "mutation").exists(), expect_mutation, result)
         return result
 
     def test_default_dry_run(self):
@@ -181,6 +190,95 @@ esac
         self.assertEqual(result.returncode, 1, result)
         self.assertIn("unknown selection", result.stdout)
 
+    def prepare_adguard_apply(self):
+        self.mock("curl", r'''
+[[ $* == *"--proto =https"* && ${!#} == *"/v1.0.0/AdGuardHome_linux_amd64.tar.gz" ]]
+while [[ $1 != --output ]]; do shift; done
+echo archive > "$2"
+touch "$STATE/fetched"
+''')
+        self.mock("sha256sum", r'''
+read -r digest asset
+[[ ${BAD_CHECKSUM:-0} == 0 && $digest == 19e023d98eb42eb1cdbfd6e4b6ebc937dade59e969506c62eafb3a3d6d2c1e4f && -s $asset ]]
+''')
+        self.mock("tar", r'''
+[[ $1 == -xOzf && -s $2 && $3 == ./AdGuardHome/AdGuardHome ]]
+echo binary
+''')
+        self.mock("pct", r'''
+touch "$STATE/mutation"
+printf '%s\n' "$*" >> "$STATE/pct.log"
+if [[ $1 == push ]]; then [[ -s $3 ]]; fi
+[[ $1 != "${FAIL_PCT:-}" ]]
+''')
+        return ("adguard-home", "default", "local-lvm", VALID[-1], "vmbr0")
+
+    def test_adguard_dry_run(self):
+        answers = self.prepare_adguard_apply()
+        result = self.menu(*answers, "exit")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("AdGuard Home v1.0.0", (self.root / "dialog").read_text())
+        self.assertFalse((self.root / "fetched").exists())
+
+    def test_adguard_confirmation_declined(self):
+        answers = self.prepare_adguard_apply()
+        result = self.menu(*answers, "no", "exit", apply=True)
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("pct create 101", (self.root / "preview").read_text())
+        self.assertFalse((self.root / "fetched").exists())
+        self.assertFalse(list(self.root.glob("proxmox-adguard.*")))
+
+    def test_adguard_requires_root(self):
+        answers = self.prepare_adguard_apply()
+        self.env["TEST_UID"] = "1000"
+        result = self.menu(*answers, apply=True)
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn("as root", result.stdout)
+
+    def test_adguard_failed_checksum_stops_before_creation(self):
+        answers = self.prepare_adguard_apply()
+        self.env["BAD_CHECKSUM"] = "1"
+        result = self.menu(*answers, "yes", apply=True)
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn("checksum verification", result.stdout)
+        self.assertFalse(list(self.root.glob("proxmox-adguard.*")))
+
+    def test_adguard_apply(self):
+        answers = self.prepare_adguard_apply()
+        result = self.menu(*answers, "yes", "exit", apply=True, expect_mutation=True)
+        self.assertEqual(result.returncode, 0, result)
+        steps = (self.root / "pct.log").read_text().splitlines()
+        self.assertEqual([step.split()[0] for step in steps], ["create", "start", "exec", "push", "push", "exec"])
+        self.assertIn("--unprivileged 1", steps[0])
+        self.assertIn("--rootfs local-lvm:8", steps[0])
+        self.assertIn("bridge=vmbr0,ip=dhcp,ip6=manual", steps[0])
+        self.assertIn("useradd --system", steps[2])
+        self.assertIn("systemctl enable --now adguard-home.service", steps[-1])
+        self.assertFalse(list(self.root.glob("proxmox-adguard.*")))
+
+    def test_adguard_detects_guest_id_claimed_after_preview(self):
+        answers = self.prepare_adguard_apply()
+        self.env["CLAIM_ON_FETCH"] = "1"
+        result = self.menu(*answers, "yes", apply=True)
+        self.assertEqual(result.returncode, 1, result)
+        self.assertTrue((self.root / "fetched").exists())
+        self.assertIn("guest ID could not be confirmed free", result.stdout)
+
+    def test_adguard_create_failure_does_not_touch_guest(self):
+        answers = self.prepare_adguard_apply()
+        self.env["FAIL_PCT"] = "create"
+        result = self.menu(*answers, "yes", apply=True, expect_mutation=True)
+        self.assertEqual(result.returncode, 1, result)
+        self.assertEqual(len((self.root / "pct.log").read_text().splitlines()), 1)
+
+    def test_adguard_partial_failure_leaves_guest_for_review(self):
+        answers = self.prepare_adguard_apply()
+        self.env["FAIL_PCT"] = "push"
+        result = self.menu(*answers, "yes", apply=True, expect_mutation=True)
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn("left in place", result.stdout)
+        self.assertNotIn("destroy", (self.root / "pct.log").read_text())
+
     def test_bootstrap_pin_download_failure_and_cleanup(self):
         self.mock("curl", r'''
 [[ $1 == --disable && $* == *"--proto =https"* ]]
@@ -202,7 +300,7 @@ cp -- "$PROJECT/$file" "$out"
         result = self.run_script(*args)
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("Usage: bash install.sh", result.stdout)
-        self.assertEqual(len((self.root / "downloads").read_text().splitlines()), 6)
+        self.assertEqual(len((self.root / "downloads").read_text().splitlines()), 8)
         self.assertFalse(list(self.root.glob("proxmoxscripts.*")))
         self.env["FAIL_FILE"] = "lib/ui.sh"
         result = self.run_script(*args)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 lxc_plan() {
+  local application=$1 label header
   local mode storage_json storage_data template_stores template_data store entry free
   local bridge_data vmid hostname cores memory disk bridge ip gateway vlan zone storage template available
   local -a storages=() templates=() bridges=()
@@ -30,11 +31,11 @@ lxc_plan() {
   storage=$(choose 'Container storage' "${storages[@]}") || return "$?"
   template=$(choose 'Local Debian template' "${templates[@]}") || return "$?"
   bridge=$(choose 'Active network bridge' "${bridges[@]}") || return "$?"
-  hostname="debian-$vmid"
+  hostname="$application-$vmid"
   cores=2 memory=1024 disk=8 ip=dhcp gateway='' vlan='' zone=Etc/UTC
   if [[ $mode == advanced ]]; then
     vmid=$(input 'Guest ID' "$vmid") || return "$?"
-    hostname="debian-$vmid"
+    hostname="$application-$vmid"
     hostname=$(input 'Hostname' "$hostname") || return "$?"
     cores=$(input 'CPU cores' "$cores") || return "$?"
     memory=$(input 'Memory (MiB)' "$memory") || return "$?"
@@ -66,11 +67,24 @@ lxc_plan() {
   fi
 
   local preview
-  printf -v preview '%s\n' 'Dry run. Closing this preview makes no Proxmox changes.' \
+  header='Dry run. Closing this preview makes no Proxmox changes.'
+  label='Debian LXC'
+  if [[ $application == adguard-home ]]; then
+    label="AdGuard Home $ADGUARD_VERSION"
+    if (( APPLY )); then
+      header='Review the planned commands and confirm separately to create this guest.'
+    fi
+  fi
+  printf -v preview '%s\n' "$header" "Application: $label" \
     "Node: $NODE" "Guest ID: $vmid" "Hostname: $hostname" "CPU cores: $cores" \
     "Memory: $memory MiB" "Disk: $disk GiB on $storage" "Template: $template" \
     "Bridge: $bridge" "IPv4: $ip" "Gateway: ${gateway:-none}" \
     "VLAN: ${vlan:-none}" "Timezone: $zone" 'Container: unprivileged'
   log INFO 'LXC plan validated for preview.'
+  if [[ $application == adguard-home ]] && (( APPLY )); then
+    adguard_home_install "$vmid" "$hostname" "$cores" "$memory" "$disk" "$bridge" "$ip" "$gateway" \
+      "$vlan" "$zone" "$storage" "$template" "$preview"
+    return "$?"
+  fi
   dialog --msgbox "$preview" 22 76
 }

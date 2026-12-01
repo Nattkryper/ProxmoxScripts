@@ -1,6 +1,6 @@
 # ProxmoxScripts
 
-Independent installation and management scripts for Proxmox VE. Phase 1 provides a read-only planning menu for Debian 12 and 13 containers.
+Independent installation and management scripts for Proxmox VE. The menu plans Debian 12 and 13 containers and includes an experimental AdGuard Home installer.
 
 ## Run from a checkout
 
@@ -25,3 +25,13 @@ To run without a checkout, replace `REVIEWED_COMMIT_SHA` with the SHA you review
 The SHA pins the GitHub revision. HTTPS verifies the connection to GitHub. The launcher relies on GitHub to serve the requested revision and performs no independent signature or file digest verification.
 
 See [development and testing](docs/development.md).
+
+## Experimental AdGuard Home LXC
+
+Run `bash install.sh --dry-run` and choose `adguard-home` to preview an unprivileged Debian LXC. The defaults are 2 cores, 1024 MiB RAM, 8 GiB storage, and DHCP. For a DNS server, use a DHCP reservation or choose a static IPv4 address in Advanced mode.
+
+To create the guest, run `bash install.sh --apply` as root on Proxmox VE 9. Choose `adguard-home`, select an official Debian 12 or 13 AMD64 template that is already on the host, review the commands, and confirm. The host requires `pct`, `curl`, `tar`, and `sha256sum`, with HTTPS access to GitHub and its release-asset host. The initial setup wizard is available at `http://GUEST_IP:3000` on the guest. Use a trusted management network and complete the wizard before pointing clients at the new DNS server. DNS usually uses TCP and UDP port 53. This module leaves Proxmox firewall and client DNS configuration to the operator.
+
+The installer pins [AdGuard Home v1.0.0](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.0) and checks the archive against the [published SHA-256 checksum](https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.0/checksums.txt). The embedded binary signature is not independently verified. The service runs as a dedicated account with permission to bind low ports. AdGuard Home DHCP and in-app binary updates are outside this module's scope.
+
+If a step fails after creation, inspect the Proxmox task log and guest before retrying. For service failures inspect `pct exec <id> -- journalctl -u adguard-home.service`. The installer leaves partial guests in place. After verifying the guest ID and taking any needed backup, remove a failed experimental guest through Proxmox before retrying with that same ID. Back up `/var/lib/adguardhome` along with the guest before future upgrades. Live installation testing is pending.

@@ -1,6 +1,6 @@
 # Developing ProxmoxScripts
 
-Phase 1 targets Proxmox VE 9 and previews unprivileged Debian 12 and 13 LXCs. VM and host utility entries are reserved for future modules. Live integration testing and stable releases are pending.
+The framework targets Proxmox VE 9 and plans unprivileged Debian 12 and 13 LXCs. VM and host utility entries are reserved for future modules. Live integration testing and stable releases are pending.
 
 ## Framework
 
@@ -14,7 +14,7 @@ Phase 1 targets Proxmox VE 9 and previews unprivileged Debian 12 and 13 LXCs. VM
 
 For future applications, put application-specific logic in `lxc/`, `vm/`, or `tools/` and add explicit menu dispatch. Keep shared discovery and validation in `lib/`. Keep execution separate from planning. An executor will need exact command previews, explicit confirmation, permission checks, and a second resource and collision check immediately before creating anything. It must handle concurrent claims safely and scope any rollback to resources created by that invocation.
 
-The planner makes no Proxmox changes, so running or cancelling a plan requires no recovery. If discovery fails, check the command availability, node or cluster health, and your access to the local API. If no choices appear, verify active storage, a compatible stored template, and an active bridge using the Proxmox UI.
+Dry runs and cancelled plans make no Proxmox changes. The AdGuard Home module applies only after a command preview and separate confirmation. If discovery fails, check the command availability, node or cluster health, and your access to the local API. If no choices appear, verify active storage, a compatible stored template, and an active bridge using the Proxmox UI.
 
 ## Validation
 
@@ -24,6 +24,10 @@ Run from the checkout with Bash, ShellCheck, Python 3, util-linux `script`, and 
 bash tests/run.sh
 ```
 
-The runner checks all shell files with Bash syntax and ShellCheck, then runs configuration and workflow tests. The tests use a pseudo-terminal with mocked host commands and Whiptail, and simulate network downloads locally. GitHub Actions runs the same runner. Test real dialogs, API responses, storage, and network configurations on a disposable Proxmox VE 9 host before implementing guest creation.
+The runner checks all shell files with Bash syntax and ShellCheck, then runs configuration and workflow tests. The tests use a pseudo-terminal with mocked host commands and Whiptail, and simulate network downloads locally. GitHub Actions runs the same runner. Test real dialogs, API responses, storage, network configuration, and guest creation on a disposable Proxmox VE 9 host before relying on the installer.
 
-The first application module planned is AdGuard Home, using an unprivileged LXC and verified official upstream artifacts.
+## AdGuard Home
+
+`lxc/adguard-home.sh` assembles the previewed commands, stages a checksum-verified release, and repeats the capacity, bridge, and ID checks before calling Proxmox. Creation relies on Proxmox locking and uses no force flag. Proxmox checks the chosen template during creation. The apply flow uses `lxc/adguard-home.service` to run with a dedicated guest account and only the low-port binding capability. The module leaves a partially configured container for inspection on failure.
+
+For the disposable-host test, use an official Debian template and exercise both DHCP and static IPv4. Confirm the guest is unprivileged, the wizard is reachable from the management network, DNS works after setup, and the service survives a restart. Check that declining the confirmation leaves no guest and that a failed install preserves enough information for recovery.
