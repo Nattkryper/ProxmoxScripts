@@ -20,6 +20,24 @@ class ApplicationTests(unittest.TestCase):
                 self.assertIn(f"Experimental {application} (--dry-run)", (self.root / "dialog").read_text())
                 self.assertFalse((self.root / "mutation").exists())
 
+    def test_jellyfin_uses_reviewed_upstream_release(self):
+        for command in ("apt-get", "extrepo", "systemctl"):
+            self.mock(command, 'printf "%s %s\n" "${0##*/}" "$*" >> "$STATE/jellyfin-log"')
+        self.mock("apt-cache", 'printf "%s\n" "$APT_MADISON"')
+        self.env["APT_MADISON"] = (
+            " jellyfin | 12.5+deb13 | https://repo.jellyfin.org/debian trixie/main amd64 Packages\n"
+            " jellyfin | 12.4+deb13 | https://mirror.invalid/debian trixie/main amd64 Packages"
+        )
+        missing = self.run_script("bash", "lxc/jellyfin.guest.sh")
+        self.assertNotEqual(missing.returncode, 0, missing)
+        self.assertNotIn("systemctl", (self.root / "jellyfin-log").read_text())
+        self.env["APT_MADISON"] += (
+            "\n jellyfin | 12.4+deb13 | https://repo.jellyfin.org/debian trixie/main amd64 Packages"
+        )
+        success = self.run_script("bash", "lxc/jellyfin.guest.sh")
+        self.assertEqual(success.returncode, 0, success)
+        self.assertIn("apt-get install -y jellyfin=12.4+deb13", (self.root / "jellyfin-log").read_text())
+
     def apply_mock(self, confirmation="101", fail="", occupied=""):
         self.env.update(FAIL_PCT=fail, OCCUPIED=occupied)
         self.mock("pct", '''

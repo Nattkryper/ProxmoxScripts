@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 022
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
+apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 apt-get install -y --no-install-recommends ca-certificates git curl build-essential python3 openssl xz-utils libsystemd-dev
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -15,7 +15,8 @@ curl -fsSLo pnpm.tgz https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz
 [[ $(openssl dgst -sha512 -binary pnpm.tgz | base64 -w0) == '/A4r+JC5+YNhHxq2jAY3vOkUOQZTaZ+DwaeLAF7SXyyB53kgyP2O7i7PC1iyjNywCoTZf2m898VrLzRHECOGZA==' ]]
 tar xf pnpm.tgz --strip-components=1 -C /opt/zigbee-pnpm
 ln -s /opt/zigbee-pnpm/bin/pnpm.mjs /opt/zigbee-node/bin/pnpm
-useradd --system --create-home --home-dir /var/lib/zigbee2mqtt --shell /usr/sbin/nologin zigbee2mqtt
+useradd --system --user-group --create-home --home-dir /var/lib/zigbee2mqtt --shell /usr/sbin/nologin zigbee2mqtt
+chmod 0700 /var/lib/zigbee2mqtt
 install -d -o zigbee2mqtt -g zigbee2mqtt /opt/zigbee2mqtt
 cd /opt/zigbee2mqtt
 as_app() { runuser -u zigbee2mqtt -- env HOME=/var/lib/zigbee2mqtt PATH="/opt/zigbee-node/bin:$PATH" "$@"; }

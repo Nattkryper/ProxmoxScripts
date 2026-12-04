@@ -8,3 +8,15 @@ in a dedicated Docker VM. That design needs a pinned digest, access restrictions
 admin listener, a certificate and database backup, and a tested restore before exposure.
 
 [Upstream setup](https://nginxproxymanager.com/setup/)
+
+The upstream FAQ explicitly requires Docker for its supported distribution. The
+2.17.1 build uses its own `nginx-full:certbot-node` base, a prebuilt frontend and an
+s6 supervisor. Its startup scripts prepare configuration paths, identity and
+permissions for the backend and Nginx. Replacing that integration with Debian's
+stock packages and systemd would require maintaining a separate port. A future
+native proof of concept would need disposable-guest coverage for configuration
+generation, reload, certificate issuance and renewal, database migrations and
+restore. This evaluation inspected upstream sources and performed no deployment.
+
+[Upstream FAQ](https://nginxproxymanager.com/faq/) ·
+[2.17.1 build definition](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/89c43f564422a78bd0732046b636cbcd5e566b03/docker/Dockerfile)

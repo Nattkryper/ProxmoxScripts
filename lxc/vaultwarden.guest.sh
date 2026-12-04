@@ -2,21 +2,8 @@
 set -euo pipefail
 umask 022
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
+apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libssl-dev libsqlite3-dev gnupg
-useradd --system --create-home --home-dir /var/lib/vw-build --shell /usr/sbin/nologin vw-build
-as_builder() { runuser -u vw-build -- env HOME=/var/lib/vw-build "$@"; }
-cd /var/lib/vw-build
-as_builder curl -fsSLo rustup-init https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
-echo 'b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  rustup-init' | sha256sum -c -
-as_builder chmod 0700 rustup-init
-as_builder ./rustup-init -y --profile minimal --no-modify-path --default-toolchain 1.99.1
-as_builder git clone --depth 1 --branch 1.37.5 https://github.com/dani-garcia/vaultwarden.git source
-cd source
-[[ $(as_builder git rev-parse HEAD) == 6ed6921cc2b0e03b4d74189574d2a5e71c512e97 ]]
-as_builder /var/lib/vw-build/.cargo/bin/cargo +1.99.1 build --locked --release --features sqlite --jobs 2
-install -d /opt/vaultwarden
-install -m 0755 target/release/vaultwarden /opt/vaultwarden/vaultwarden
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
@@ -30,9 +17,23 @@ gpg --batch --homedir "$tmp" --import signer.asc
 gpg --batch --homedir "$tmp" --export "$key" > trusted.gpg
 [[ -s trusted.gpg ]]
 gpgv --keyring "$tmp/trusted.gpg" web.asc web.tgz
+useradd --system --user-group --create-home --home-dir /var/lib/vw-build --shell /usr/sbin/nologin vw-build
+as_builder() { runuser -u vw-build -- env HOME=/var/lib/vw-build "$@"; }
+cd /var/lib/vw-build
+as_builder curl -fsSLo rustup-init https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
+echo 'b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  rustup-init' | sha256sum -c -
+as_builder chmod 0700 rustup-init
+as_builder ./rustup-init -y --profile minimal --no-modify-path --default-toolchain 1.99.1
+as_builder git clone --depth 1 --branch 1.37.5 https://github.com/dani-garcia/vaultwarden.git source
+cd source
+[[ $(as_builder git rev-parse HEAD) == 6ed6921cc2b0e03b4d74189574d2a5e71c512e97 ]]
+as_builder /var/lib/vw-build/.cargo/bin/cargo +1.99.1 build --locked --release --features sqlite --jobs 2
+install -d /opt/vaultwarden
+install -m 0755 target/release/vaultwarden /opt/vaultwarden/vaultwarden
+cd "$tmp"
 tar xf web.tgz --no-same-owner -C /opt/vaultwarden
 test -f /opt/vaultwarden/web-vault/index.html
-useradd --system --home-dir /var/lib/vaultwarden --shell /usr/sbin/nologin vaultwarden
+useradd --system --user-group --home-dir /var/lib/vaultwarden --shell /usr/sbin/nologin vaultwarden
 install -d -m 0700 -o vaultwarden -g vaultwarden /var/lib/vaultwarden
 install -m 0600 /dev/null /etc/vaultwarden.env
 cat >/etc/vaultwarden.env <<'ENVFILE'

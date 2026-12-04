@@ -23,7 +23,8 @@ A TCP coordinator needs no host device mapping.
 Back up the guest and its private data directory, including coordinator backup and
 configuration, before upgrades. Restore the backup with the old instance stopped.
 The source commit, Node SHA-256 and npm registry integrity value are pinned.
-The installer checks these values and uses the upstream frozen dependency lockfile.
+The installer checks these values and uses the upstream frozen dependency lockfile. The
+Node digest was checked against upstream’s signed checksum manifest during development.
 Hardware, broker authentication and the build need disposable guest validation.
 
 [Upstream Linux setup](https://www.zigbee2mqtt.io/guide/installation/01_linux.html) ·

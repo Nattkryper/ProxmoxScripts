@@ -7,8 +7,9 @@ for the unauthenticated first-run wizard at http://GUEST:8096 before allowing ot
 PVE firewall flags alone do not create access rules.
 
 The guest installs Debian's extrepo and enables the upstream Jellyfin APT repository.
-APT verifies the signed metadata and package digests. The Debian suite's current candidate
-is selected at install time. If extrepo metadata or the signed package is unavailable,
+APT verifies the signed metadata and package digests. The distro-specific package
+revision of Jellyfin 12.4 is selected from the official index. If extrepo metadata or the
+signed package is unavailable,
 installation stops. The unit is enabled and its active status checked.
 
 Media defaults to guest storage and transcoding uses software. For external media stop the
@@ -20,3 +21,7 @@ Back up the stopped CT before upgrades and restore it separately with the origin
 Validate playback with a disposable library before using real media.
 
 [Linux installation](https://jellyfin.org/docs/general/installation/linux/)
+
+If provisioning fails after creation, inspect the guest using its console before
+retrying. If deciding to discard it, verify the guest ID, back up any data you
+want to retain, then stop and remove that guest through Proxmox.
