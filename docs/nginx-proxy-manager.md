@@ -1,22 +1,44 @@
-# Nginx Proxy Manager deployment decision
+# Nginx Proxy Manager native preflight
 
-Upstream's installation instructions use its Docker image with Compose, persistent
-/data and /etc/letsencrypt, ports 80/443 and an administration listener on 81.
-A supported native Debian package and native upgrade contract could not be established.
-There is no native LXC apply command. Decide whether to authorize the documented image
-in a dedicated Docker VM. That design needs a pinned digest, access restrictions for the
-admin listener, a certificate and database backup, and a tested restore before exposure.
+The upstream 2.17.1 build bundles `nginx-full:certbot-node`, a compiled
+frontend and an s6 service graph. Its backend writes application and proxy
+state under /data, checks configuration with /usr/sbin/nginx and signals
+Nginx to reload. The frontend needs Nginx to serve its static files and proxy
+/api to the backend. The current listener, certificate and permission setup
+therefore needs its own integration and tests for native Debian.
 
-[Upstream setup](https://nginxproxymanager.com/setup/)
+The owner's historical experiment uses OpenResty, NodeSource and a hand-written
+service. It resolves the latest source dynamically, uses npm without upstream's
+Yarn locks and starts the proxy and backend before verifying the generated
+configuration. It was inspected as a reference.
 
-The upstream FAQ explicitly requires Docker for its supported distribution. The
-2.17.1 build uses its own `nginx-full:certbot-node` base, a prebuilt frontend and an
-s6 supervisor. Its startup scripts prepare configuration paths, identity and
-permissions for the backend and Nginx. Replacing that integration with Debian's
-stock packages and systemd would require maintaining a separate port. A future
-native proof of concept would need disposable-guest coverage for configuration
-generation, reload, certificate issuance and renewal, database migrations and
-restore. This evaluation inspected upstream sources and performed no deployment.
+## Read-only probe
 
+Clone the official sources into a new disposable working directory and check
+the exact revision and local toolchain. The diagnostic has no install mode and
+does not create a guest, download code, or start any services.
+
+```bash
+git clone --branch v2.17.1 --depth 1 https://github.com/NginxProxyManager/nginx-proxy-manager.git npm-upstream
+bash lxc/nginx-proxy-manager-preflight.sh npm-upstream
+```
+
+For a build probe on amd64 Debian 13 use Node 24.23.0, Yarn Classic 1.22.22,
+a writable build cache, a C++ toolchain and Python. Use the immutable checkout
+above. In `backend`, run `yarn install --frozen-lockfile --non-interactive`
+and load the native SQLite binding with
+`node -e 'new (require("better-sqlite3"))(":memory:").close()'`.
+In `frontend` run the same frozen install followed by `yarn build`.
+If using the official npm registry in place of the Yarn CDN, preserve the
+lockfile integrity values and change only the transport origin in a scratch
+copy. Build output in an unprivileged account using temporary data and ports.
+
+The first Cloud probe encountered package download retries on the Yarn CDN.
+Registry retrying reached the C++ build for better-sqlite3. Debian-native Nginx
+still needs validation with a generated proxy host, loopback-only backend,
+restricted admin access, reload, and certificate management. Upstream's
+documented distribution is Docker, and this project has no NPM apply command.
+
+[Owner's experiment](https://github.com/Nattkryper/npm-native-installer/tree/fb135fcd17eed68f571f36a3e01ee2b0a76d087e) ·
 [Upstream FAQ](https://nginxproxymanager.com/faq/) ·
-[2.17.1 build definition](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/89c43f564422a78bd0732046b636cbcd5e566b03/docker/Dockerfile)
+[Upstream build](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/89c43f564422a78bd0732046b636cbcd5e566b03/docker/Dockerfile)
