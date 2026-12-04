@@ -11,6 +11,7 @@ access, create the state directories and inspect the generated configuration.
 ```bash
 install -d -m 0700 state state/config state/ingest state/library
 export CWA_UID="$(id -u)" CWA_GID="$(id -g)"
+bash preflight.sh
 docker compose config
 ```
 
@@ -45,3 +46,9 @@ native ingest and restore smoke test remains unresolved.
 
 [Upstream installation](https://github.com/crocodilestick/Calibre-Web-Automated/tree/v4.0.8#how-to-install-) ·
 [Image build](https://github.com/crocodilestick/Calibre-Web-Automated/blob/v4.0.8/Dockerfile)
+
+The Cloud check resolved the published digest for amd64 and arm64 and rendered
+the Compose configuration. The image pull downloaded verified layers, but the
+Cloud Docker VFS store ran out of disk space during layer extraction, including
+after freeing scratch space and retrying. Startup, ingestion, upgrades and
+restore need a smoke test on the intended VM.
