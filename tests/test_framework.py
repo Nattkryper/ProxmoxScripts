@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -210,6 +211,57 @@ cat "$STATE/features"
         self.assertEqual((self.root / "queries").read_text(), "-k eno2\n")
         self.assertFalse((self.root / "mutation").exists())
 
+    def test_pinned_launcher_runtime_entry(self):
+        self.mock_bootstrap()
+        self.nic_fixture()
+        # Replace only the operating-system boundary of the pinned Python helper.
+        # Keep selection, downloaded source, runtime plan and confirmation intact.
+        self.mock("python3", r'''
+[[ $1 == -I && -s $2 && $2 == "$TMPDIR"/proxmoxscripts.*/tools/nic_runtime.py ]]
+exec /usr/bin/python3 -I "$STATE/runtime_fixture.py" "$2" "$3" "$4"
+''')
+        (self.root / "runtime_fixture.py").write_text("""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("runtime", sys.argv[1])
+runtime = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runtime)
+root = Path(os.environ["STATE"])
+class Driver:
+    def __init__(self, iface):
+        assert iface == "eno2"
+        self.iface = iface
+        self.device = ["pci/test", "2", "mock"]
+    def read(self):
+        return json.loads((root / "driver").read_text())
+    def write(self, changes):
+        (root / "driver").write_text(json.dumps({**self.read(), **changes}))
+        return 0
+
+def answer(prompt):
+    print(prompt)
+    return os.environ["ANSWER"]
+
+with patch("builtins.input", answer):
+    runtime.workflow(Driver(sys.argv[3]), sys.argv[2], root / "snapshot")
+""")
+        feature = "generic-receive-offload"
+        (self.root / "driver").write_text('{"generic-receive-offload":"on"}')
+        for action, answer, expected in [("apply", "wrong", "on"), ("apply", "apply eno2", "off"),
+                                         ("restore", "restore eno2", "on")]:
+            self.env["ANSWER"] = answer
+            (self.root / "queue").write_text("eno2\n")
+            result = self.run_script("script", "-qec",
+                                     f'bash bootstrap.sh "$REVISION" --nic-{action}', "/dev/null")
+            self.assertEqual(result.returncode, 0, result)
+            self.assertIn(f"Type '{action} eno2'", result.stdout)
+            self.assertEqual(json.loads((self.root / "driver").read_text())[feature], expected)
+
     def test_nic_no_change(self):
         self.nic_fixture().write_text("Features for eno2:\ntcp-segmentation-offload: off\n"
                                       "large-receive-offload: off [fixed]\n")
@@ -261,7 +313,7 @@ cp -- "$PROJECT/$file" "$out"
         result = self.run_script(*args)
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("Usage: bash install.sh", result.stdout)
-        self.assertEqual(len((self.root / "downloads").read_text().splitlines()), 7)
+        self.assertEqual(len((self.root / "downloads").read_text().splitlines()), 8)
         self.assertFalse(list(self.root.glob("proxmoxscripts.*")))
         self.env["FAIL_FILE"] = "lib/ui.sh"
         result = self.run_script(*args)

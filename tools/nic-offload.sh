@@ -25,7 +25,11 @@ nic_offload_preview() {
     dialog --msgbox 'No eligible physical interfaces found.' 10 72
     return $?
   fi
-  iface=$(choose 'Preview offloads on one physical NIC' "${interfaces[@]}") || return "$?"
+  iface=$(choose 'Select one physical NIC' "${interfaces[@]}") || return "$?"
+  if [[ $action != preview ]]; then
+    python3 -I "$ROOT/tools/nic_runtime.py" "$action" "$iface" || return 2
+    return 0
+  fi
   require_commands ethtool || return 2
   if ! report=$(LC_ALL=C ethtool -k "$iface"); then
     log ERROR "Could not read offloads for $iface. Check the interface and driver."
@@ -56,8 +60,12 @@ nic_offload_preview() {
   dialog --msgbox "$message$report" 20 76
 }
 
+action=preview
+case ${1:-} in
+  --apply|--restore) action=${1#--}; shift ;;
+esac
 if (( $# )); then
-  printf 'Usage: bash tools/nic-offload.sh\n' >&2
+  printf 'Usage: bash tools/nic-offload.sh [--apply | --restore]\n' >&2
   exit 2
 fi
 require_commands whiptail || exit 2

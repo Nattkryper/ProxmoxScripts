@@ -12,13 +12,13 @@ source "$ROOT/lib/ui.sh"
 source "$ROOT/lxc/plan.sh"
 
 usage() {
-  printf '%s\n' 'Usage: bash install.sh [--dry-run | --help]' \
-    'Open the read-only Proxmox VE 9 planning menu. All plans are dry runs.'
+  printf '%s\n' 'Usage: bash install.sh [--dry-run | --nic-apply | --nic-restore | --help]' \
+    'Open the read-only planning menu. Explicit NIC actions require root and confirmation.'
 }
 
 case "${1:-}" in
   --help|-h) usage; exit 0 ;;
-  --dry-run|'') [[ $# -le 1 ]] || { usage >&2; exit 2; } ;;
+  --dry-run|--nic-apply|--nic-restore|'') [[ $# -le 1 ]] || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 
@@ -28,6 +28,11 @@ if [[ ! -t 0 || ! -t 2 ]]; then
   exit 1
 fi
 host_preflight || exit 1
+
+case ${1:-} in
+  --nic-apply) exec bash "$ROOT/tools/nic-offload.sh" --apply ;;
+  --nic-restore) exec bash "$ROOT/tools/nic-offload.sh" --restore ;;
+esac
 
 while true; do
   status=0

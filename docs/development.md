@@ -36,3 +36,11 @@ responses. It checks interface filtering, cancellation, read errors and the
 exact proposed changes. On a disposable Proxmox VE 9 host, verify the actual
 Whiptail screens and compare interface discovery and each displayed state with
 sysfs and `ethtool -k` on representative NIC drivers, including bridge ports.
+
+Runtime tests use a stateful driver double for apply, dependency changes,
+cancellation, privilege rejection, invalid snapshots, partial failure, verified
+rollback and failed verification. Before production use, test the pinned
+launcher and the actual Whiptail/console flow on a disposable PVE 9 node.
+Compare full ethtool reports before apply and after restore, exercise driver
+refusal and recovery, verify management connectivity from an independent
+console, and check reboot behavior. Repeat for each intended driver/firmware.
