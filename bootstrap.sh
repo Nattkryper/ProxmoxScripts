@@ -24,7 +24,7 @@ base="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/$revision"
 files=(install.sh lib/common.sh lib/host.sh lib/ui.sh lib/config.py lxc/plan.sh)
 if [[ ${1:-} == --app ]]; then
   case ${2:-} in
-    jellyfin|zigbee2mqtt|vaultwarden) files+=(lxc/apps.sh "lxc/$2.guest.sh") ;;
+    jellyfin|zigbee2mqtt|vaultwarden|nginx-proxy-manager) files+=(lxc/apps.sh "lxc/$2.guest.sh") ;;
     *) exit 2 ;;
   esac
 fi

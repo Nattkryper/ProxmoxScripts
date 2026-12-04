@@ -13,6 +13,8 @@ app_main() {
       summary='Build Zigbee2MQTT 2.14.4 with Node 24.23.0. Leave service stopped for private broker and coordinator configuration.' ;;
     vaultwarden) cores=4 memory=4096 disk=32
       summary='Compile Vaultwarden 1.37.5 (SQLite), install web vault 2026.10.1. Leave service stopped for HTTPS setup.' ;;
+    nginx-proxy-manager) cores=4 memory=4096 disk=24
+      summary='Build native Nginx Proxy Manager 2.17.1 on Debian 13. Leave both services stopped for setup.' ;;
     *) log ERROR 'Unknown application.'; return 2 ;;
   esac
   case $action in --apply|--dry-run) ;; *) return 2 ;; esac
@@ -29,6 +31,10 @@ app_finish() {
   local id=$1 hostname=$2 cores=$3 memory=$4 disk=$5 storage=$6 template=$7 bridge=$8 ip=$9
   local gateway=${10} vlan=${11} zone=${12} answer net preview
   [[ $template == *_amd64.tar.* ]] || { log ERROR 'Choose an amd64 Debian template.'; return 2; }
+  if [[ $app == nginx-proxy-manager && $template != *:vztmpl/debian-13-* ]]; then
+    log ERROR 'Nginx Proxy Manager requires Debian 13.'
+    return 2
+  fi
   net="name=eth0,bridge=$bridge,ip=$ip${gateway:+,gw=$gateway}${vlan:+,tag=$vlan},firewall=1"
   printf -v preview '%s\n' "Experimental $app ($action)" "Create and start unprivileged CT $id ($hostname) on $NODE" \
     "Template: $template" "CPU: $cores  RAM: $memory MiB  Disk: $storage / $disk GiB" \

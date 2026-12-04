@@ -31,6 +31,7 @@ esac
             ("jellyfin", "jellyfin-debian-apt"),
             ("zigbee2mqtt", "zigbee2mqtt-native"),
             ("vaultwarden", "vaultwarden-native-sqlite"),
+            ("nginx-proxy-manager", "nginx-proxy-manager-native-sqlite"),
         ):
             with self.subTest(application=application):
                 result = self.plan(application, variant)
@@ -38,7 +39,7 @@ esac
                 self.assertIn(f"Read-only update plan for {application} in CT 101", result.stdout)
                 self.assertIn("vzdump 101 --mode stop", result.stdout)
         calls = (self.root / "pct-calls").read_text().splitlines()
-        self.assertEqual(len(calls), 9)
+        self.assertEqual(len(calls), 12)
         self.assertTrue(all(call.split()[0] in {"config", "exec"} for call in calls))
 
     def test_rejects_unknown_id_or_app_before_proxmox_access(self):

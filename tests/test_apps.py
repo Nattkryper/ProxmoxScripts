@@ -8,7 +8,7 @@ class ApplicationTests(unittest.TestCase):
     run_script = WorkflowTests.run_script
 
     def test_entry_points_preview(self):
-        template = VALID[-1].replace(".tar", "_amd64.tar")
+        template = VALID[-1] if "_amd64.tar" in VALID[-1] else VALID[-1].replace(".tar", "_amd64.tar")
         api = self.root / "pvesh"
         api.write_text(api.read_text().replace(VALID[-1], template))
         for payload in sorted((ROOT / "lxc").glob("*.guest.sh")):
@@ -19,6 +19,16 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result)
                 self.assertIn(f"Experimental {application} (--dry-run)", (self.root / "dialog").read_text())
                 self.assertFalse((self.root / "mutation").exists())
+
+    def test_nginx_proxy_manager_rejects_debian_12_template(self):
+        template = "local:vztmpl/debian-12-standard_amd64.tar.zst"
+        api = self.root / "pvesh"
+        api.write_text(api.read_text().replace(VALID[-1], template))
+        (self.root / "queue").write_text(f"default\nlocal-lvm\n{template}\nvmbr0\n")
+        result = self.run_script("script", "-qec", "bash install.sh --app nginx-proxy-manager", "/dev/null")
+        self.assertEqual(result.returncode, 2, result)
+        self.assertIn("requires Debian 13", result.stdout)
+        self.assertFalse((self.root / "mutation").exists())
 
     def test_jellyfin_uses_reviewed_upstream_release(self):
         for command in ("apt-get", "extrepo", "systemctl", "install"):

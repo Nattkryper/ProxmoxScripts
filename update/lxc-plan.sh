@@ -23,6 +23,11 @@ case $app in
     service=vaultwarden
     target='Build the reviewed release and verify its matching signed web vault in a fresh CT. Restore the backed-up SQLite data and private environment together. Keep the old CT stopped before binding the original HTTPS hostname.'
     checks='Check /alive via the HTTPS proxy, then sign in and decrypt a test entry.' ;;
+  nginx-proxy-manager)
+    variant=nginx-proxy-manager-native-sqlite
+    service=npm-native
+    target='Stage the reviewed NPM revision and rebuilt dependencies in a fresh Debian 13 CT. Back up /data, /etc/letsencrypt, nginx and service configuration together. Restore compatible application state into the staged guest.'
+    checks='Check localhost admin and API, a representative proxy and reload, and your certificate workflow before switching traffic.' ;;
   *) printf '%s\n' 'Unknown or unsupported LXC application variant.' >&2; exit 2 ;;
 esac
 command -v pct >/dev/null || { printf '%s\n' 'Run this read-only check on a Proxmox node with pct.' >&2; exit 1; }

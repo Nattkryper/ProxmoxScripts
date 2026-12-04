@@ -29,7 +29,7 @@ See [development and testing](docs/development.md).
 ### Experimental application guests
 
 From a reviewed checkout, run `bash install.sh --app jellyfin --dry-run`.
-Replace jellyfin with zigbee2mqtt or vaultwarden. Applying requires an interactive
+Replace jellyfin with zigbee2mqtt, vaultwarden or nginx-proxy-manager. Applying requires an interactive
 root session and an explicit guest ID confirmation. While these commits are private,
 use the local checkout. Once a reviewed revision is publicly accessible, its bootstrap
 accepts `bash bootstrap.sh FULL_COMMIT --app APPLICATION --dry-run`.
@@ -39,5 +39,5 @@ and [Nginx Proxy Manager](docs/nginx-proxy-manager.md) for setup and limitations
 
 For backup-first update plans, run `bash update/lxc-plan.sh APPLICATION CTID` on the
 Proxmox node. This requires a running guest identified by the installer and prints
-the operations for Jellyfin, Zigbee2MQTT or Vaultwarden. For Calibre-Web-Automated,
+the operations for the selected native application. For Calibre-Web-Automated,
 review the [opt-in Docker VM project](docs/calibre-web-automated.md).
