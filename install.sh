@@ -40,7 +40,8 @@ while true; do
   case "$choice" in
     host) dialog --msgbox "$HOST_VERSION" 10 72 || status=$? ;;
     lxc) lxc_plan || status=$? ;;
-    vm|tools) dialog --msgbox 'This category is planned.' 10 72 || status=$? ;;
+    tools) bash "$ROOT/tools/nic-offload.sh" || status=$? ;;
+    vm) dialog --msgbox 'This category is planned.' 10 72 || status=$? ;;
     exit) exit 0 ;;
   esac
   case "$status" in

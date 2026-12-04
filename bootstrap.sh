@@ -19,9 +19,9 @@ directory=$(mktemp -d "${TMPDIR:-/tmp}/proxmoxscripts.XXXXXXXX")
 trap 'rm -rf -- "$directory"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -- "$directory/lib" "$directory/lxc"
+mkdir -- "$directory/lib" "$directory/lxc" "$directory/tools"
 base="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/$revision"
-for file in install.sh lib/common.sh lib/host.sh lib/ui.sh lib/config.py lxc/plan.sh; do
+for file in install.sh lib/common.sh lib/host.sh lib/ui.sh lib/config.py lxc/plan.sh tools/nic-offload.sh; do
   if ! curl --disable --fail --silent --show-error --proto '=https' --tlsv1.2 \
       --connect-timeout 10 --max-time 60 --max-filesize 1048576 \
       --output "$directory/$file" "$base/$file" || [[ ! -s $directory/$file ]]; then
