@@ -17,3 +17,4 @@ version=$(apt-cache madison jellyfin | awk -F'|' '
 apt-get install -y "jellyfin=$version"
 systemctl enable --now jellyfin
 systemctl is-active --quiet jellyfin
+printf '%s\n' jellyfin-debian-apt | install -m 0644 /dev/stdin /etc/proxmoxscripts-app

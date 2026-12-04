@@ -48,3 +48,4 @@ Restart=on-failure
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+printf '%s\n' zigbee2mqtt-native | install -m 0644 /dev/stdin /etc/proxmoxscripts-app

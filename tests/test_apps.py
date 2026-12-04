@@ -21,7 +21,7 @@ class ApplicationTests(unittest.TestCase):
                 self.assertFalse((self.root / "mutation").exists())
 
     def test_jellyfin_uses_reviewed_upstream_release(self):
-        for command in ("apt-get", "extrepo", "systemctl"):
+        for command in ("apt-get", "extrepo", "systemctl", "install"):
             self.mock(command, 'printf "%s %s\n" "${0##*/}" "$*" >> "$STATE/jellyfin-log"')
         self.mock("apt-cache", 'printf "%s\n" "$APT_MADISON"')
         self.env["APT_MADISON"] = (

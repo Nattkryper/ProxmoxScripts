@@ -61,3 +61,4 @@ Restart=on-failure
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+printf '%s\n' vaultwarden-native-sqlite | install -m 0644 /dev/stdin /etc/proxmoxscripts-app
