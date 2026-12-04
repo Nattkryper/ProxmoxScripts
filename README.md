@@ -36,3 +36,8 @@ accepts `bash bootstrap.sh FULL_COMMIT --app APPLICATION --dry-run`.
 See [Jellyfin](docs/jellyfin.md), [Zigbee2MQTT](docs/zigbee2mqtt.md),
 [Vaultwarden](docs/vaultwarden.md), [Calibre-Web-Automated](docs/calibre-web-automated.md)
 and [Nginx Proxy Manager](docs/nginx-proxy-manager.md) for setup and limitations.
+
+For backup-first update plans, run `bash update/lxc-plan.sh APPLICATION CTID` on the
+Proxmox node. This requires a running guest identified by the installer and prints
+the operations for Jellyfin, Zigbee2MQTT or Vaultwarden. For Calibre-Web-Automated,
+review the [opt-in Docker VM project](docs/calibre-web-automated.md).

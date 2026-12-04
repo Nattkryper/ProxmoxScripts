@@ -1,0 +1,27 @@
+services:
+  cwa:
+    image: docker.io/crocodilestick/calibre-web-automated:v4.0.8@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679
+    restart: unless-stopped
+    environment:
+      PUID: ${CWA_UID:?Set CWA_UID to the dedicated VM account numeric UID}
+      PGID: ${CWA_GID:?Set CWA_GID to the dedicated VM account numeric GID}
+      TZ: ${CWA_TZ:-Etc/UTC}
+      NETWORK_SHARE_MODE: "false"
+    ports:
+      - "127.0.0.1:${CWA_PORT:-8083}:8083"
+    volumes:
+      - type: bind
+        source: ./state/config
+        target: /config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state/ingest
+        target: /cwa-book-ingest
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state/library
+        target: /calibre-library
+        bind:
+          create_host_path: false
