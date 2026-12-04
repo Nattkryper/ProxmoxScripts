@@ -32,9 +32,13 @@ lxc_plan() {
   bridge=$(choose 'Active network bridge' "${bridges[@]}") || return "$?"
   hostname="debian-$vmid"
   cores=2 memory=1024 disk=8 ip=dhcp gateway='' vlan='' zone=Etc/UTC
+  if (( $# )); then
+    hostname="$1-$vmid"
+    cores=$2 memory=$3 disk=$4
+  fi
   if [[ $mode == advanced ]]; then
     vmid=$(input 'Guest ID' "$vmid") || return "$?"
-    hostname="debian-$vmid"
+    hostname="${1:-debian}-$vmid"
     hostname=$(input 'Hostname' "$hostname") || return "$?"
     cores=$(input 'CPU cores' "$cores") || return "$?"
     memory=$(input 'Memory (MiB)' "$memory") || return "$?"
@@ -50,6 +54,7 @@ lxc_plan() {
   if ! python3 "$ROOT/lib/config.py" validate "$vmid" "$hostname" "$cores" "$memory" "$disk" \
       "$bridge" "$ip" "$gateway" "$vlan" "$zone" "$storage" "$template"; then
     dialog --msgbox 'Invalid configuration. See the terminal diagnostics and start a new plan.' 9 72 || return "$?"
+    (( $# == 0 )) || return 2
     return 0
   fi
   available=$(next_guest_id --vmid "$vmid") || {
@@ -63,6 +68,11 @@ lxc_plan() {
   if (( disk * 1073741824 > free_bytes[$storage] )); then
     log ERROR 'Selected storage has insufficient free space for the requested disk.'
     return 2
+  fi
+
+  if (( $# )); then
+    app_finish "$vmid" "$hostname" "$cores" "$memory" "$disk" "$storage" "$template" "$bridge" "$ip" "$gateway" "$vlan" "$zone"
+    return "$?"
   fi
 
   local preview

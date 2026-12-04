@@ -16,6 +16,14 @@ usage() {
     'Open the read-only Proxmox VE 9 planning menu. All plans are dry runs.'
 }
 
+if [[ ${1:-} == --app ]]; then
+  shift
+  # shellcheck source=lxc/apps.sh
+  source "$ROOT/lxc/apps.sh"
+  app_main "$@"
+  exit
+fi
+
 case "${1:-}" in
   --help|-h) usage; exit 0 ;;
   --dry-run|'') [[ $# -le 1 ]] || { usage >&2; exit 2; } ;;
