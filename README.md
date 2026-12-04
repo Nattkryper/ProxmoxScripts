@@ -25,3 +25,14 @@ To run without a checkout, replace `REVIEWED_COMMIT_SHA` with the SHA you review
 The SHA pins the GitHub revision. HTTPS verifies the connection to GitHub. The launcher relies on GitHub to serve the requested revision and performs no independent signature or file digest verification.
 
 See [development and testing](docs/development.md).
+
+### Experimental application guests
+
+From a reviewed checkout, run `bash install.sh --app jellyfin --dry-run`.
+Replace jellyfin with zigbee2mqtt or vaultwarden. Applying requires an interactive
+root session and an explicit guest ID confirmation. While these commits are private,
+use the local checkout. Once a reviewed revision is publicly accessible, its bootstrap
+accepts `bash bootstrap.sh FULL_COMMIT --app APPLICATION --dry-run`.
+See [Jellyfin](docs/jellyfin.md), [Zigbee2MQTT](docs/zigbee2mqtt.md),
+[Vaultwarden](docs/vaultwarden.md), [Calibre-Web-Automated](docs/calibre-web-automated.md)
+and [Nginx Proxy Manager](docs/nginx-proxy-manager.md) for setup and limitations.

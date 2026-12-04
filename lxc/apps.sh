@@ -16,6 +16,7 @@ app_main() {
     *) log ERROR 'Unknown application.'; return 2 ;;
   esac
   case $action in --apply|--dry-run) ;; *) return 2 ;; esac
+  [[ -s $ROOT/lxc/$app.guest.sh ]] || { log ERROR "Module is unavailable in this checkout."; return 2; }
   require_commands whiptail pct
   [[ -t 0 && -t 2 ]] || { log ERROR 'Interactive terminal required.'; return 1; }
   if [[ $action == --apply && $EUID != 0 ]]; then log ERROR 'Apply requires root.'; return 1; fi
@@ -32,12 +33,13 @@ app_finish() {
     "Template: $template" "CPU: $cores  RAM: $memory MiB  Disk: $storage / $disk GiB" \
     "$net" "Timezone: $zone" "$summary" 'No host mounts, devices, nesting or host firewall changes.'
   if [[ $action == --dry-run ]]; then dialog --msgbox "$preview" 20 78; return; fi
-  answer=$(input "$preview"$'\nType the guest ID to create it.' '') || return "$?"
+  dialog --msgbox "$preview" 20 78 || return "$?"
+  answer=$(input "Type guest ID $id to create and provision it." '') || return "$?"
   [[ $answer == "$id" ]] || { log INFO 'Cancelled.'; return 0; }
   [[ $(next_guest_id --vmid "$id") == "$id" ]] || { log ERROR 'Guest ID unavailable.'; return 1; }
   pct create "$id" "$template" --unprivileged 1 --hostname "$hostname" --cores "$cores" \
     --memory "$memory" --rootfs "$storage:$disk" --net0 "$net" --timezone "$zone" || return 1
-  if ! pct start "$id" || ! pct exec "$id" -- bash -seu -o pipefail < "$ROOT/lxc/$app.guest.sh"; then
+  if ! pct start "$id" || ! pct exec "$id" --keep-env 0 -- bash -seu -o pipefail < "$ROOT/lxc/$app.guest.sh"; then
     log ERROR "Provisioning failed. Inspect CT $id and its journal. No automatic destruction."
     return 1
   fi

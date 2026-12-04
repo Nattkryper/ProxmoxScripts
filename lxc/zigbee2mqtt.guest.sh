@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates git curl build-essential python3 xz-utils libsystemd-dev
+apt-get install -y --no-install-recommends ca-certificates git curl build-essential python3 openssl xz-utils libsystemd-dev
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
@@ -23,6 +24,8 @@ as_app git clone --depth 1 --branch 2.14.4 https://github.com/Koenkk/zigbee2mqtt
 as_app pnpm install --frozen-lockfile
 as_app pnpm run build
 chown -R root:root /opt/zigbee2mqtt
+# Upstream compares its compiled hash with Git at startup.
+as_app git config --global --add safe.directory /opt/zigbee2mqtt
 install -o zigbee2mqtt -g zigbee2mqtt -m 0600 data/configuration.example.yaml /var/lib/zigbee2mqtt/configuration.yaml
 cat >/etc/systemd/system/zigbee2mqtt.service <<'UNIT'
 [Unit]
