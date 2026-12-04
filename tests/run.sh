@@ -5,3 +5,4 @@ find . -path './.git' -prune -o -type f -name '*.sh' -print0 | xargs -0 -r -n1 b
 find . -path './.git' -prune -o -type f -name '*.sh' -print0 |
   xargs -0 -r "${SHELLCHECK:-shellcheck}" -x
 python3 tests/test_framework.py -v
+python3 -B tests/test_nic_runtime.py -v

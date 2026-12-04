@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -181,7 +182,114 @@ esac
         self.assertEqual(result.returncode, 1, result)
         self.assertIn("unknown selection", result.stdout)
 
-    def test_bootstrap_pin_download_failure_and_cleanup(self):
+    def nic_fixture(self):
+        net = self.root / "net"
+        self.env["NIC_SYS_CLASS_NET"] = str(net)
+        for name in ("eno1/device", "eno2/device", "vmbr0", "lo"):
+            (net / name).mkdir(parents=True)
+        self.mock("ethtool", r'''
+printf '%s\n' "$*" >> "$STATE/queries"
+[[ $# == 2 && $1 == -k && $2 == eno2 ]] || { touch "$STATE/mutation"; exit 99; }
+cat "$STATE/features"
+''')
+        return self.root / "features"
+
+    def test_pinned_launcher_nic_preview(self):
+        self.mock_bootstrap()
+        self.nic_fixture().write_text(
+            "Features for eno2:\ntcp-segmentation-offload: on\n"
+            "generic-segmentation-offload: off\ngeneric-receive-offload: on [fixed]\n")
+        (self.root / "queue").write_text("tools\neno2\nexit\n")
+        result = self.run_script("script", "-qec", 'bash bootstrap.sh "$REVISION" --dry-run', "/dev/null")
+        self.assertEqual(result.returncode, 0, result)
+        dialogs = (self.root / "dialog").read_text()
+        self.assertIn("eno1  eno2", dialogs)
+        self.assertNotIn("vmbr0", dialogs)
+        self.assertIn("generic-receive-offload: on [fixed]", dialogs)
+        self.assertIn("large-receive-offload: unsupported / unreported", dialogs)
+        self.assertIn("Proposed changes on eno2 (preview only)\ntcp-segmentation-offload: on -> off 20 76", dialogs)
+        self.assertEqual((self.root / "queries").read_text(), "-k eno2\n")
+        self.assertFalse((self.root / "mutation").exists())
+
+    def test_pinned_launcher_runtime_entry(self):
+        self.mock_bootstrap()
+        self.nic_fixture()
+        # Replace only the operating-system boundary of the pinned Python helper.
+        # Keep selection, downloaded source, runtime plan and confirmation intact.
+        self.mock("python3", r'''
+[[ $1 == -I && -s $2 && $2 == "$TMPDIR"/proxmoxscripts.*/tools/nic_runtime.py ]]
+exec /usr/bin/python3 -I "$STATE/runtime_fixture.py" "$2" "$3" "$4"
+''')
+        (self.root / "runtime_fixture.py").write_text("""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("runtime", sys.argv[1])
+runtime = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runtime)
+root = Path(os.environ["STATE"])
+class Driver:
+    def __init__(self, iface):
+        assert iface == "eno2"
+        self.iface = iface
+        self.device = ["pci/test", "2", "mock"]
+    def read(self):
+        return json.loads((root / "driver").read_text())
+    def write(self, changes):
+        (root / "driver").write_text(json.dumps({**self.read(), **changes}))
+        return 0
+
+def answer(prompt):
+    print(prompt)
+    return os.environ["ANSWER"]
+
+with patch("builtins.input", answer):
+    runtime.workflow(Driver(sys.argv[3]), sys.argv[2], root / "snapshot")
+""")
+        feature = "generic-receive-offload"
+        (self.root / "driver").write_text('{"generic-receive-offload":"on"}')
+        for action, answer, expected in [("apply", "wrong", "on"), ("apply", "apply eno2", "off"),
+                                         ("restore", "restore eno2", "on")]:
+            self.env["ANSWER"] = answer
+            (self.root / "queue").write_text("eno2\n")
+            result = self.run_script("script", "-qec",
+                                     f'bash bootstrap.sh "$REVISION" --nic-{action}', "/dev/null")
+            self.assertEqual(result.returncode, 0, result)
+            self.assertIn(f"Type '{action} eno2'", result.stdout)
+            self.assertEqual(json.loads((self.root / "driver").read_text())[feature], expected)
+
+    def test_nic_no_change(self):
+        self.nic_fixture().write_text("Features for eno2:\ntcp-segmentation-offload: off\n"
+                                      "large-receive-offload: off [fixed]\n")
+        result = self.menu("tools", "eno2", "exit")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("(preview only)\nNone", (self.root / "dialog").read_text())
+
+    def test_nic_cancel_and_empty_inventory(self):
+        self.nic_fixture()
+        self.assertEqual(self.menu("tools", "cancel", "tools", "escape", "exit").returncode, 0)
+        for name in ("eno1", "eno2"):
+            (self.root / "net" / name / "device").rmdir()
+        self.assertEqual(self.menu("tools", "exit").returncode, 0)
+        self.assertIn("No eligible physical interfaces", (self.root / "dialog").read_text())
+        self.assertFalse((self.root / "queries").exists())
+
+    def test_nic_read_failure(self):
+        features = self.nic_fixture()
+        for output, diagnostic in [(None, "Could not read offloads"), ("", "Unexpected ethtool report")]:
+            with self.subTest(output=output):
+                if output is not None:
+                    features.write_text(output)
+                result = self.menu("tools", "eno2")
+                self.assertEqual(result.returncode, 1, result)
+                self.assertIn(diagnostic, result.stdout)
+                self.assertNotIn("Proposed changes", (self.root / "dialog").read_text())
+
+    def mock_bootstrap(self):
         self.mock("curl", r'''
 [[ $1 == --disable && $* == *"--proto =https"* ]]
 while [[ $1 != --output ]]; do shift; done
@@ -195,6 +303,9 @@ if [[ $file == "${FAIL_FILE:-}" ]]; then echo partial > "$out"; exit 22; fi
 cp -- "$PROJECT/$file" "$out"
 ''')
         self.env["REVISION"] = "a" * 40
+
+    def test_bootstrap_pin_download_failure_and_cleanup(self):
+        self.mock_bootstrap()
         invalid = self.run_script("bash", "bootstrap.sh", "main")
         self.assertEqual(invalid.returncode, 2, invalid)
         self.assertFalse((self.root / "downloads").exists())
@@ -202,7 +313,7 @@ cp -- "$PROJECT/$file" "$out"
         result = self.run_script(*args)
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("Usage: bash install.sh", result.stdout)
-        self.assertEqual(len((self.root / "downloads").read_text().splitlines()), 6)
+        self.assertEqual(len((self.root / "downloads").read_text().splitlines()), 8)
         self.assertFalse(list(self.root.glob("proxmoxscripts.*")))
         self.env["FAIL_FILE"] = "lib/ui.sh"
         result = self.run_script(*args)
