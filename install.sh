@@ -13,15 +13,18 @@ source "$ROOT/lxc/plan.sh"
 
 usage() {
   printf '%s\n' 'Usage: bash install.sh [--dry-run | --help]' \
-    'Open the read-only Proxmox VE 9 planning menu. All plans are dry runs.'
+    '       bash install.sh --app APPLICATION [--dry-run | --apply]' \
+    'Open the read-only Proxmox VE 9 planning menu or an experimental installer.'
 }
 
 if [[ ${1:-} == --app ]]; then
-  shift
-  # shellcheck source=lxc/apps.sh
-  source "$ROOT/lxc/apps.sh"
-  app_main "$@"
-  exit
+  case ${2:-} in
+    jellyfin|zigbee2mqtt|vaultwarden|nginx-proxy-manager)
+      application=$2
+      shift 2
+      exec bash "$ROOT/lxc/$application.sh" "$@" ;;
+    *) log ERROR 'Unknown application.'; exit 2 ;;
+  esac
 fi
 
 case "${1:-}" in

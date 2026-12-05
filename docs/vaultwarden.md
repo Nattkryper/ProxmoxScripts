@@ -1,7 +1,7 @@
 # Vaultwarden on an unprivileged LXC
 
-Experimental native SQLite build on amd64 Debian 12/13, PVE 9. From the reviewed checkout
-use `bash install.sh --app vaultwarden --dry-run`, then `--apply`. The default build guest has
+Experimental native SQLite build on amd64 Debian 12/13, PVE 9. With a reviewed copy of `lxc/vaultwarden.sh`
+use `bash vaultwarden.sh --dry-run`, then `--apply`. The default build guest has
 4 CPUs, 4 GiB RAM and 32 GiB disk. Builds can take substantial time; keep the console connected.
 Debian, Rust, crates.io, GitHub and the upstream signing key service require outbound access.
 The build user and its private toolchain/cache remain in /var/lib/vw-build.

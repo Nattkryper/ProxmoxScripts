@@ -26,18 +26,22 @@ The SHA pins the GitHub revision. HTTPS verifies the connection to GitHub. The l
 
 See [development and testing](docs/development.md).
 
-### Experimental application guests
+### Experimental standalone installers
 
-From a reviewed checkout, run `bash install.sh --app jellyfin --dry-run`.
-Replace jellyfin with zigbee2mqtt, vaultwarden or nginx-proxy-manager. Applying requires an interactive
-root session and an explicit guest ID confirmation. While these commits are private,
-use the local checkout. Once a reviewed revision is publicly accessible, its bootstrap
-accepts `bash bootstrap.sh FULL_COMMIT --app APPLICATION --dry-run`.
-See [Jellyfin](docs/jellyfin.md), [Zigbee2MQTT](docs/zigbee2mqtt.md),
-[Vaultwarden](docs/vaultwarden.md), [Calibre-Web-Automated](docs/calibre-web-automated.md)
-and [Nginx Proxy Manager](docs/nginx-proxy-manager.md) for setup and limitations.
+Copy a reviewed installer from `lxc/` or `vm/` to the intended machine. The
+file contains discovery, validation, confirmation and the application setup.
+For example, on Proxmox VE 9 with the file in your current directory, run
+`bash jellyfin.sh --dry-run`. For inline Bash, run
+`bash -c "$(<jellyfin.sh)" -- --dry-run`. Applying requires an interactive
+root session and explicit guest ID confirmation. Download and review the full
+file from an immutable revision before running it.
 
-For backup-first update plans, run `bash update/lxc-plan.sh APPLICATION CTID` on the
-Proxmox node. This requires a running guest identified by the installer and prints
-the operations for the selected native application. For Calibre-Web-Automated,
-review the [opt-in Docker VM project](docs/calibre-web-automated.md).
+The local `bash install.sh --app jellyfin --dry-run` shortcut also works. For
+Calibre-Web-Automated, run the standalone script inside a VM with Docker
+Compose as described in its guide.
+
+[Installer commands and Community Scripts comparison](docs/standalone-apps.md)
+
+For backup-first update plans, run `bash update/lxc-plan.sh APPLICATION CTID`
+on the Proxmox node. The script validates the existing application marker and
+service, then prints a recovery and update plan.

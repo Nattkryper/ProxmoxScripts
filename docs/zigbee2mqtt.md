@@ -1,7 +1,7 @@
 # Zigbee2MQTT on an unprivileged LXC
 
-Experimental, for an amd64 Debian 12 or 13 template on PVE 9. From the reviewed checkout run
-`bash install.sh --app zigbee2mqtt --dry-run`, then use `--apply` and confirm the guest ID.
+Experimental, for an amd64 Debian 12 or 13 template on PVE 9. With a reviewed copy of `lxc/zigbee2mqtt.sh` run
+`bash zigbee2mqtt.sh --dry-run`, then use `--apply` and confirm the guest ID.
 Defaults are 2 cores, 2 GiB RAM and 12 GiB disk. Installation needs outbound HTTPS
 for Debian, Node, pnpm, GitHub and locked dependencies. The service stays stopped.
 

@@ -2,7 +2,7 @@
 
 This port builds Nginx Proxy Manager 2.17.1 on an unprivileged amd64 Debian 13
 guest. The default plan uses 4 cores, 4 GiB RAM and 24 GiB disk. From the reviewed
-checkout preview it with `bash install.sh --app nginx-proxy-manager --dry-run`.
+checkout preview it with `bash nginx-proxy-manager.sh --dry-run`.
 Use `--apply` and confirm the guest ID to create and build it. Debian package
 mirrors, GitHub, Node and the npm registry require outbound access. The build can
 take several minutes and requires temporary space for both dependency trees.

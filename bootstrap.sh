@@ -21,10 +21,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -- "$directory/lib" "$directory/lxc"
 base="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/$revision"
+entry=install.sh
 files=(install.sh lib/common.sh lib/host.sh lib/ui.sh lib/config.py lxc/plan.sh)
 if [[ ${1:-} == --app ]]; then
   case ${2:-} in
-    jellyfin|zigbee2mqtt|vaultwarden|nginx-proxy-manager) files+=(lxc/apps.sh "lxc/$2.guest.sh") ;;
+    jellyfin|zigbee2mqtt|vaultwarden|nginx-proxy-manager)
+      entry="lxc/$2.sh"
+      files=("$entry")
+      shift 2 ;;
     *) exit 2 ;;
   esac
 fi
@@ -37,4 +41,4 @@ for file in "${files[@]}"; do
   fi
 done
 
-bash "$directory/install.sh" "$@"
+bash "$directory/$entry" "$@"

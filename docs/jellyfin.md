@@ -1,6 +1,6 @@
 # Jellyfin on an unprivileged LXC
 
-From the reviewed checkout run `bash install.sh --app jellyfin --dry-run`. On a disposable
+With a reviewed copy of `lxc/jellyfin.sh` run `bash jellyfin.sh --dry-run`. On a disposable
 PVE 9 node with an amd64 Debian 12/13 template use `--apply` and confirm the guest ID.
 Defaults are 2 cores, 2 GiB RAM, 16 GiB storage and DHCP. Use an isolated trusted network
 for the unauthenticated first-run wizard at http://GUEST:8096 before allowing other clients.
