@@ -1,8 +1,8 @@
-# ProxmoxScripts v0.1.0-beta.1
+# ProxmoxScripts
 
-Public test release for Proxmox VE 9. **Not live-validated. Start on a disposable test node.** Calibre-Web-Automated runs inside a Docker VM, not on the Proxmox host.
+Standalone scripts for Proxmox VE 9. The published [v0.1.0-beta.1 test release](https://github.com/Nattkryper/ProxmoxScripts/releases/tag/v0.1.0-beta.1) remains unchanged. **Not live-validated. Start on a disposable test node.** Calibre-Web-Automated runs inside a Docker VM, not on the Proxmox host.
 
-Each entry below is one readable Bash file. No Git clone, bootstrap or additional project script is required. The commands point to this release tag, not the moving default branch. To review first, open the source link and download just that file. Then run it with `bash FILE --help`. The copyable commands start with discovery, help or a non-mutating preview.
+Each entry below is one readable Bash file. No Git clone, bootstrap or additional project script is required. The commands point to the published beta tag, not the moving default branch. To review first, open the source link and download just that file. Then run it with `bash FILE --help`. The copyable commands start with discovery, help or a non-mutating preview.
 
 | Script | Source | Instructions |
 |---|---|---|
@@ -91,4 +91,4 @@ s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/
 - [Live-test checklist](docs/live-tests.html). Automated tests with mocked Proxmox commands do not prove that guest installation, restart, DNS or NIC persistence works on your hardware.
 - Read each guide before using its apply option. Keep home DNS unchanged during AdGuard testing, and do not test NIC changes on a Proxmox management interface.
 - [Release notes](RELEASE-NOTES.md) and [catalogue source](docs/index.html). The catalogue is included in the release, not deployed.
-- `install.sh` and `bootstrap.sh` are legacy development entry points and are not needed by the release files. The LXC update planner is not an in-place LXC updater.
+- The optional [LXC update planner](update/lxc-plan.sh) reads guest information and explains backup, upgrade and recovery steps. It does not perform an upgrade.

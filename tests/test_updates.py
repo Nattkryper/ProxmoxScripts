@@ -1,13 +1,9 @@
 import unittest
 
-from test_framework import WorkflowTests
+from mock_proxmox import MockProxmox
 
 
-class UpdatePlanTests(unittest.TestCase):
-    setUp = WorkflowTests.setUp
-    mock = WorkflowTests.mock
-    run_script = WorkflowTests.run_script
-
+class UpdatePlanTests(MockProxmox, unittest.TestCase):
     def plan(self, application, variant, ctid="101", unprivileged="1"):
         self.env.update(VARIANT=variant, UNPRIVILEGED=unprivileged)
         self.mock("pct", '''

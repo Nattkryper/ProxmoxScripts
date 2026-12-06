@@ -4,3 +4,6 @@
 config.local.sh
 *.key
 *.pem
+
+__pycache__/
+*.py[cod]

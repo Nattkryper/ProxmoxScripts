@@ -50,8 +50,6 @@ initialized SQLite, the frontend and API responded through loopback, and the
 dedicated account reloaded Nginx successfully. The build probe used Yarn for the backend and a pnpm
 import of the frontend lockfile after Yarn exhausted the Cloud build cache.
 The complete installer and systemd units still need Proxmox validation.
-The separate script `lxc/nginx-proxy-manager-preflight.sh` checks a clean upstream
-source checkout and build prerequisites without installing them.
 
 [Owner's experiment](https://github.com/Nattkryper/npm-native-installer/tree/fb135fcd17eed68f571f36a3e01ee2b0a76d087e) ·
 [Upstream FAQ](https://nginxproxymanager.com/faq/) ·

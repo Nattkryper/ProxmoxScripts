@@ -4,20 +4,17 @@ import shutil
 import subprocess
 import unittest
 
-from test_framework import ROOT, VALID, WorkflowTests
+from mock_proxmox import DEBIAN_TEMPLATE, ROOT, MockProxmox
 
 APPS = ("jellyfin", "zigbee2mqtt", "vaultwarden", "nginx-proxy-manager")
 TEMPLATE = "local:vztmpl/debian-13-standard_amd64.tar.zst"
 
 
-class ApplicationTests(unittest.TestCase):
-    mock = WorkflowTests.mock
-    run_script = WorkflowTests.run_script
-
+class ApplicationTests(MockProxmox, unittest.TestCase):
     def setUp(self):
-        WorkflowTests.setUp(self)
+        super().setUp()
         api = self.root / "pvesh"
-        api.write_text(api.read_text().replace(VALID[-1], TEMPLATE))
+        api.write_text(api.read_text().replace(DEBIAN_TEMPLATE, TEMPLATE))
         self.mock("id", 'echo "${MOCK_UID:-0}"')
         self.mock("dpkg", 'echo "${MOCK_ARCH:-amd64}"')
         self.mock("curl", 'touch "$STATE/helper-download"; exit 99')
@@ -54,24 +51,6 @@ class ApplicationTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result)
                     self.assertIn(f"Experimental {app} (--dry-run)", (self.root / "dialog").read_text())
                     self.assertFalse((self.root / "mutation").exists())
-
-    def test_compatibility_entry_points_select_the_standalone(self):
-        self.mock("curl", r"""
-while [[ $1 != --output ]]; do shift; done
-out=$2
-file=${3#https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/}
-[[ $file == lxc/jellyfin.sh ]]
-printf '%s\n' "$file" >> "$STATE/downloads"
-cp -- "$PROJECT/$file" "$out"
-""")
-        for args in (
-            ("bash", "install.sh", "--app", "jellyfin", "--help"),
-            ("bash", "bootstrap.sh", "a" * 40, "--app", "jellyfin", "--help"),
-        ):
-            result = self.run_script(*args)
-            self.assertEqual(result.returncode, 0, result)
-            self.assertIn("Usage: bash jellyfin.sh", result.stdout)
-        self.assertEqual((self.root / "downloads").read_text(), "lxc/jellyfin.sh\n")
 
     def test_nginx_proxy_manager_rejects_debian_12_template(self):
         template = TEMPLATE.replace("debian-13", "debian-12")
