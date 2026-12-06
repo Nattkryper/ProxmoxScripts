@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ ! ${1:-} =~ ^[0-9a-f]{40}$ ]]; then
-  printf '%s\n' 'Usage: bash bootstrap.sh REVIEWED_40_CHARACTER_COMMIT [--dry-run | --help]' >&2
+  printf '%s\n' 'Usage: bash bootstrap.sh REVIEWED_40_CHARACTER_COMMIT [--dry-run | --apply | --help]' >&2
   exit 2
 fi
 revision=$1
@@ -22,7 +22,7 @@ trap 'exit 143' TERM
 mkdir -- "$directory/lib" "$directory/lxc"
 base="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/$revision"
 entry=install.sh
-files=(install.sh lib/common.sh lib/host.sh lib/ui.sh lib/config.py lxc/plan.sh)
+files=(install.sh lib/common.sh lib/host.sh lib/ui.sh lib/config.py lxc/plan.sh lxc/mosquitto.sh)
 if [[ ${1:-} == --app ]]; then
   case ${2:-} in
     jellyfin|zigbee2mqtt|vaultwarden|nginx-proxy-manager)

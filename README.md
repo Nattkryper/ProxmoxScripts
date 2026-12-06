@@ -1,47 +1,94 @@
-# ProxmoxScripts
+# ProxmoxScripts v0.1.0-beta.1
 
-Independent installation and management scripts for Proxmox VE. Phase 1 provides a read-only planning menu for Debian 12 and 13 containers.
+Public test release for Proxmox VE 9. **Not live-validated. Start on a disposable test node.** Calibre-Web-Automated runs inside a Docker VM, not on the Proxmox host.
 
-## Run from a checkout
+Each entry below is one readable Bash file. No Git clone, bootstrap or additional project script is required. The commands point to this release tag, not the moving default branch. To review first, open the source link and download just that file. Then run it with `bash FILE --help`. The copyable commands start with discovery, help or a non-mutating preview.
 
-On Proxmox VE 9, use an interactive terminal with Bash, Whiptail, Python 3 with the system timezone database, and permission to query the local Proxmox API with `pvesh`. The LXC planner needs an active network bridge, storage for the container root filesystem, and a Debian template already present on the node.
+| Script | Source | Instructions |
+|---|---|---|
+| AdGuard Home | [Bash file](standalone/adguard-home.sh) | [Setup and recovery](standalone/README.md) |
+| Mosquitto | [Bash file](lxc/mosquitto.sh) | [Setup and recovery](docs/mosquitto.md) |
+| Zigbee2MQTT | [Bash file](lxc/zigbee2mqtt.sh) | [Setup and recovery](docs/zigbee2mqtt.md) |
+| Vaultwarden | [Bash file](lxc/vaultwarden.sh) | [Setup and recovery](docs/vaultwarden.md) |
+| Jellyfin | [Bash file](lxc/jellyfin.sh) | [Setup and recovery](docs/jellyfin.md) |
+| Nginx Proxy Manager | [Bash file](lxc/nginx-proxy-manager.sh) | [Setup and recovery](docs/nginx-proxy-manager.md) |
+| Docker VM | [Bash file](standalone/docker-vm.sh) | [Setup and recovery](standalone/README.md) |
+| Home Assistant OS | [Bash file](standalone/haos-vm.sh) | [Setup and recovery](standalone/README.md) |
+| Calibre-Web-Automated | [Bash file](vm/calibre-web-automated.sh) | [Setup and recovery](docs/calibre-web-automated.md) |
+| Docker package update | [Bash file](standalone/docker-update.sh) | [Setup and recovery](standalone/README.md) |
+| NIC offloading | [Bash file](standalone/nic-offload.sh) | [Setup and recovery](standalone/README.md) |
+
+## One-line entry points
+
+### AdGuard Home
 
 ```bash
-bash install.sh --dry-run
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/standalone/adguard-home.sh") && [ -n "$s" ] && bash -c "$s" -- --list
 ```
 
-Select `lxc` and choose Default or Advanced. Both modes let you choose storage, a template, and a bridge. Default uses a suggested guest ID, 2 CPU cores, 1024 MiB RAM, 8 GiB disk, DHCP, no VLAN tag, and `Etc/UTC`. Advanced lets you edit those settings and use a static IPv4 address. The final screen previews the validated configuration. Close it to return to the menu or cancel at any prompt.
-
-## Run from a reviewed commit
-
-Use the full 40-character SHA of a commit that contains the framework. For a local review, check out that commit, inspect the source, then use the checkout command above.
-
-To run without a checkout, replace `REVIEWED_COMMIT_SHA` with the SHA you reviewed. Curl downloads the launcher before Bash runs it. The launcher fetches all framework files from the same commit over HTTPS and cleans up its private temporary directory on exit.
+### Mosquitto
 
 ```bash
-(rev=REVIEWED_COMMIT_SHA; [[ $rev =~ ^[0-9a-f]{40}$ ]] && tmp=$(mktemp) && { trap 'rm -f -- "$tmp"' EXIT; curl --disable -fsS --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 --max-filesize 1048576 -o "$tmp" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/$rev/bootstrap.sh" && bash "$tmp" "$rev" --dry-run; })
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/lxc/mosquitto.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
 ```
 
-The SHA pins the GitHub revision. HTTPS verifies the connection to GitHub. The launcher relies on GitHub to serve the requested revision and performs no independent signature or file digest verification.
+### Zigbee2MQTT
 
-See [development and testing](docs/development.md).
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/lxc/zigbee2mqtt.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+```
 
-### Experimental standalone installers
+### Vaultwarden
 
-Copy a reviewed installer from `lxc/` or `vm/` to the intended machine. The
-file contains discovery, validation, confirmation and the application setup.
-For example, on Proxmox VE 9 with the file in your current directory, run
-`bash jellyfin.sh --dry-run`. For inline Bash, run
-`bash -c "$(<jellyfin.sh)" -- --dry-run`. Applying requires an interactive
-root session and explicit guest ID confirmation. Download and review the full
-file from an immutable revision before running it.
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/lxc/vaultwarden.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+```
 
-The local `bash install.sh --app jellyfin --dry-run` shortcut also works. For
-Calibre-Web-Automated, run the standalone script inside a VM with Docker
-Compose as described in its guide.
+### Jellyfin
 
-[Installer commands and Community Scripts comparison](docs/standalone-apps.md)
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/lxc/jellyfin.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+```
 
-For backup-first update plans, run `bash update/lxc-plan.sh APPLICATION CTID`
-on the Proxmox node. The script validates the existing application marker and
-service, then prints a recovery and update plan.
+### Nginx Proxy Manager
+
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/lxc/nginx-proxy-manager.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+```
+
+### Docker VM
+
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/standalone/docker-vm.sh") && [ -n "$s" ] && bash -c "$s" -- --help
+```
+
+### Home Assistant OS
+
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/standalone/haos-vm.sh") && [ -n "$s" ] && bash -c "$s" -- --help
+```
+
+### Calibre-Web-Automated
+
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/vm/calibre-web-automated.sh") && [ -n "$s" ] && bash -c "$s" -- --help
+```
+
+### Docker package update
+
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/standalone/docker-update.sh") && [ -n "$s" ] && bash -c "$s" -- --help
+```
+
+### NIC offloading
+
+```bash
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.1/standalone/nic-offload.sh") && [ -n "$s" ] && bash -c "$s" -- --list
+```
+
+## Testing and safety
+
+- [Live-test checklist](docs/live-tests.html). Automated tests with mocked Proxmox commands do not prove that guest installation, restart, DNS or NIC persistence works on your hardware.
+- Read each guide before using its apply option. Keep home DNS unchanged during AdGuard testing, and do not test NIC changes on a Proxmox management interface.
+- [Release notes](RELEASE-NOTES.md) and [catalogue source](docs/index.html). The catalogue is included in the release, not deployed.
+- `install.sh` and `bootstrap.sh` are legacy development entry points and are not needed by the release files. The LXC update planner is not an in-place LXC updater.

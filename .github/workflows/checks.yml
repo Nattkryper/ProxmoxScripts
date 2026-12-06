@@ -3,8 +3,35 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  phase-one:
+  tests:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - run: bash tests/run.sh
+  preview-release:
+    if: github.event_name == 'push' && github.repository == 'Nattkryper/ProxmoxScripts' && github.ref == 'refs/heads/release/v0.1.0-beta.1'
+    needs: tests
+    permissions:
+      contents: write
+    concurrency:
+      group: proxmoxscripts-release-v0.1.0-beta.1
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Publish the tested commit as a public prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v0.1.0-beta.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
+            exit
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'ProxmoxScripts v0.1.0-beta.1' --notes-file RELEASE-NOTES.md --prerelease --latest=false

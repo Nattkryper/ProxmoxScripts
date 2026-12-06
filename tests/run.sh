@@ -8,3 +8,4 @@ python3 tests/test_framework.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_apps.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_updates.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_npm_preflight.py -v
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_standalone.py -v
