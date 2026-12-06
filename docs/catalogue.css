@@ -1,0 +1,16 @@
+:root { color-scheme: dark; font: 1rem/1.55 system-ui, sans-serif; background: #10151e; color: #e5eaf1; }
+main { max-width: 66rem; margin: auto; padding: clamp(1rem,4vw,3rem); }
+header { border-bottom: 2px solid #80bfd4; margin-bottom: 1rem; }
+h1 { font-size: clamp(2rem,6vw,3.5rem); margin: 0; }
+a { color: #9bcfff; }
+section,footer { margin: 2rem 0; }
+pre,article { background: #1b2430; padding: 1rem; border-radius: .5rem; overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: 1rem; }
+h3 { margin: 0; }
+#filters { display: flex; gap: 1rem; flex-wrap: wrap; }
+label { min-width: 0; }
+input,select,button { display: block; min-height: 2.75rem; max-width: 100%; padding: .4rem; font: inherit; }
+:focus-visible { outline: 3px solid #ffce72; outline-offset: 2px; }
+[hidden] { display: none !important; }
+#filters > * { min-width: 0; max-width: 100%; }

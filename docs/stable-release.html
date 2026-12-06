@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stable release checklist</title><link rel="stylesheet" href="catalogue.css"></head><body><main><nav><a href="index.html">Catalogue</a></nav><h1>Stable release checklist</h1>
+<ol>
+<li>Freeze a candidate commit. List supported modules, host and guest versions, architectures, resource defaults, upstream source URLs, artifact hashes/signature checks and remaining verification gaps.</li>
+<li>Run the project suite (Bash syntax, ShellCheck and mocked workflows) and the catalogue browser test. Review failures, cancellation, dry runs, confirmations and recovery paths at the candidate SHA.</li>
+<li>Complete the <a href="live-tests.html">live-test checklist</a> for every supported category and upgrade path. Attach redacted results, backup/restore evidence and limitations. Keep pending entries experimental or planned.</li>
+<li>In a fresh checkout, inspect the source, check that <code>git rev-parse HEAD</code> matches the reviewed full SHA, and exercise the documented checkout command on the disposable node. Download each standalone script by full SHA, inspect it and test its documented dry-run from a clean directory without a checkout.</li>
+<li>Prepare release notes with prerequisites, exact commands, source links, data migration and rollback steps. For each copy button verify the command, working directory and flags against the publicly retrievable immutable revision. Review/download first must remain available.</li>
+<li>Obtain explicit owner approval of evidence and release scope before tagging, publishing a release or deploying Pages. Record the stable tag&#x27;s resolved commit and use full SHAs in raw URLs.</li>
+</ol></main></body></html>
