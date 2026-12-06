@@ -18,12 +18,12 @@ The planner makes no Proxmox changes, so running or cancelling a plan requires n
 
 ## Validation
 
-Run from the checkout with Bash, ShellCheck, Python 3, util-linux `script`, and coreutils.
+Run from the checkout with Bash, ShellCheck, Python 3, jq, util-linux `script`, and coreutils.
 
 ```bash
 bash tests/run.sh
 ```
 
-The runner checks all shell files with Bash syntax and ShellCheck, then runs configuration and workflow tests. The tests use a pseudo-terminal with mocked host commands and Whiptail, and simulate network downloads locally. GitHub Actions runs the same runner. Test real dialogs, API responses, storage, and network configurations on a disposable Proxmox VE 9 host before implementing guest creation.
+The runner checks all shell files with Bash syntax and ShellCheck, then runs configuration and workflow tests. The tests use a pseudo-terminal with mocked host commands and Whiptail, and simulate network downloads locally. GitHub Actions runs the same runner. Test real dialogs, API responses, storage, and network configurations on a disposable Proxmox VE 9 host before recommending guest creation.
 
-The first application module planned is AdGuard Home, using an unprivileged LXC and verified official upstream artifacts.
+The experimental Mosquitto installer is self-contained in `lxc/mosquitto.sh`. The menu runs that same file. The standalone file preserves the framework’s planning checks and embeds its guest provisioning in a quoted here-document. See [installer details](mosquitto.md).

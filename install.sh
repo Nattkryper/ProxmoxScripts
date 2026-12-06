@@ -12,12 +12,14 @@ source "$ROOT/lib/ui.sh"
 source "$ROOT/lxc/plan.sh"
 
 usage() {
-  printf '%s\n' 'Usage: bash install.sh [--dry-run | --help]' \
-    'Open the read-only Proxmox VE 9 planning menu. All plans are dry runs.'
+  printf '%s\n' 'Usage: bash install.sh [--dry-run | --apply | --help]' \
+    'Preview by default. --apply enables confirmed Mosquitto guest creation.'
 }
 
+action=dry-run
 case "${1:-}" in
   --help|-h) usage; exit 0 ;;
+  --apply) [[ $# == 1 ]] || exit 2; action=apply ;;
   --dry-run|'') [[ $# -le 1 ]] || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -31,7 +33,7 @@ host_preflight || exit 1
 
 while true; do
   status=0
-  choice=$(choose 'Development preview' host lxc vm tools exit) || status=$?
+  choice=$(choose 'Development preview' host lxc mosquitto vm tools exit) || status=$?
   case "$status" in
     1|255) exit 0 ;;
     0) ;;
@@ -40,6 +42,7 @@ while true; do
   case "$choice" in
     host) dialog --msgbox "$HOST_VERSION" 10 72 || status=$? ;;
     lxc) lxc_plan || status=$? ;;
+    mosquitto) bash "$ROOT/lxc/mosquitto.sh" "--$action" || status=$? ;;
     vm|tools) dialog --msgbox 'This category is planned.' 10 72 || status=$? ;;
     exit) exit 0 ;;
   esac

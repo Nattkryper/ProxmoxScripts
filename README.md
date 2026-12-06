@@ -1,6 +1,6 @@
 # ProxmoxScripts
 
-Independent installation and management scripts for Proxmox VE. Phase 1 provides a read-only planning menu for Debian 12 and 13 containers.
+Independent installation and management scripts for Proxmox VE. The menu previews Debian 12 and 13 containers. This experimental branch also installs a native Mosquitto broker in a fresh unprivileged container.
 
 ## Run from a checkout
 
@@ -11,6 +11,8 @@ bash install.sh --dry-run
 ```
 
 Select `lxc` and choose Default or Advanced. Both modes let you choose storage, a template, and a bridge. Default uses a suggested guest ID, 2 CPU cores, 1024 MiB RAM, 8 GiB disk, DHCP, no VLAN tag, and `Etc/UTC`. Advanced lets you edit those settings and use a static IPv4 address. The final screen previews the validated configuration. Close it to return to the menu or cancel at any prompt.
+
+Run `bash lxc/mosquitto.sh` to preview a broker, or add `--apply` and explicitly confirm after reviewing. The script also runs by itself outside a checkout. The general menu delegates its **mosquitto** entry to the same file. Read the [network, credentials and recovery guide](docs/mosquitto.md) first. Live PVE validation is pending.
 
 ## Run from a reviewed commit
 
