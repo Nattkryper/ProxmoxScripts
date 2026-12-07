@@ -25,13 +25,13 @@ byId("query").addEventListener("input", filterEntries);
 for (const id of ["category", "state"]) byId(id).addEventListener("change", filterEntries);
 filterEntries();
 byId("filters").hidden = false;
-for (const entry of entries) {
-  const button = entry.card.querySelector(".copy");
-  const feedback = entry.card.querySelector(".feedback");
+for (const button of document.querySelectorAll(".copy")) {
+  const section = button.closest("article, .launcher");
+  const feedback = section.querySelector(".feedback");
   button.hidden = false;
   button.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(entry.card.querySelector(".command").textContent);
+      await navigator.clipboard.writeText(section.querySelector(".command").textContent);
       feedback.textContent = "Copied.";
     } catch {
       feedback.textContent = "Select the command and copy it manually.";

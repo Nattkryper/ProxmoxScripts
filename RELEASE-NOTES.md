@@ -1,9 +1,17 @@
-## ProxmoxScripts v0.1.0-beta.1
+## ProxmoxScripts v0.1.0-beta.2
 
-Public test release for Proxmox VE 9. Start in a disposable Proxmox VM or spare node, not on a production host. No live Proxmox validation was performed for this release.
+Full catalogue for Proxmox VE 9. **Untested on a live Proxmox host. Use a disposable test node.**
 
-- LXC: AdGuard Home, Mosquitto, Zigbee2MQTT, Vaultwarden, Jellyfin and Nginx Proxy Manager.
-- VMs and apps: Docker VM, Home Assistant OS and Calibre-Web-Automated (run in the Docker VM).
-- Maintenance: backup-first Docker update and NIC offloading (preview, guarded apply and restore).
+Paste this in Proxmox Shell to open the catalogue:
 
-Each installer or tool has its own readable Bash file and does not use the legacy bootstrap or download another project script. See the release README for commands and the test guide for checks. Start with a preview. Never apply NIC settings to a management NIC without local console access and a rollback plan. Test Calibre-Web-Automated startup and restart persistence before relying on it.
+```bash
+(f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -q -fsS --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 --max-filesize 1048576 -o "$f" 'https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.2/proxmoxscripts.sh' && test -s "$f" && bash "$f")
+```
+
+Choose a tool, review its options, and start with a listing or preview. Installers and maintenance tools keep their individual confirmation steps. See the [release README](https://github.com/Nattkryper/ProxmoxScripts/blob/v0.1.0-beta.2/README.md) for each standalone command and the review-first workflow.
+
+- LXC installers include AdGuard Home, Mosquitto, Zigbee2MQTT, Vaultwarden, Jellyfin, and Nginx Proxy Manager.
+- VM installers include Docker VM and Home Assistant OS. Calibre-Web-Automated runs inside the Docker VM.
+- Maintenance includes Docker package updates, the read-only LXC update planner, and NIC offloading with optional persistence and rollback. Use a spare NIC and have console access for testing.
+
+The published source archives include the complete repository, scripts, catalogue, and [live-test checklist](https://github.com/Nattkryper/ProxmoxScripts/blob/v0.1.0-beta.2/docs/live-tests.html).
