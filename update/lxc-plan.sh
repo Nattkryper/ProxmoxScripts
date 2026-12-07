@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ ${1:-} == --help && $# == 1 ]]; then
+  printf '%s\n' 'Usage: bash lxc-plan.sh APPLICATION CTID' \
+    'Supported applications: jellyfin, zigbee2mqtt, vaultwarden, nginx-proxy-manager.' \
+    'Print a read-only backup, upgrade and recovery plan for an installed LXC.'
+  exit 0
+fi
+
 if (( $# != 2 )) || [[ ! $2 =~ ^[1-9][0-9]{2,8}$ ]]; then
   printf '%s\n' 'Usage: bash update/lxc-plan.sh APPLICATION CTID' >&2
   exit 2

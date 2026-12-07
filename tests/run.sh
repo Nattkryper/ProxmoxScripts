@@ -8,3 +8,4 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/test_mosquitto.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_apps.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_updates.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_standalone.py -v
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_launcher.py -v
