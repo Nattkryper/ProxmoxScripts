@@ -2,10 +2,8 @@
 # Optional launcher. Every listed tool also runs directly as a standalone file.
 set -euo pipefail
 
-readonly RELEASE=v0.1.0-beta.2
+readonly RELEASE=v0.1.0-beta.3
 readonly BASE="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/$RELEASE"
-ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-readonly ROOT
 # ID | label | repository path | action for blank interactive input | SHA-256
 readonly -a TOOLS=(
   'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|2cf646d7cc284a5c61263533f15ce877d760c1bd79bd738c26600fa4832b1d64'
@@ -116,6 +114,12 @@ sys.stdout.buffer.writelines(os.fsencode(arg) + b"\0" for arg in args)
 
 use_checkout=0
 if [[ ${1:-} == --local ]]; then
+  if [[ -z ${BASH_SOURCE[0]:-} ]]; then
+    printf 'Run bash proxmoxscripts.sh --local from a checkout to use local tools.\n' >&2
+    exit 2
+  fi
+  ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  readonly ROOT
   use_checkout=1
   shift
 fi

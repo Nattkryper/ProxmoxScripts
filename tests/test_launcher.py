@@ -23,7 +23,7 @@ class LauncherTests(unittest.TestCase):
 set -eu
 [[ $1 == --disable ]]
 while [[ $1 != --output ]]; do shift; done
-base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.2/
+base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/
 [[ $3 == "$base"* ]]
 if [[ ${BAD_DOWNLOAD:-} == partial ]]; then echo partial >"$2"; exit 22; fi
 if [[ ${BAD_DOWNLOAD:-} == corrupt ]]; then echo 'echo unexpected-script' >"$2"; exit 0; fi
@@ -79,6 +79,25 @@ cp -- "$FIXTURES/${3#"$base"}" "$2"
         local_result = self.run_launcher("--local", "--tool", "docker-vm")
         self.assertEqual(local_result.returncode, 0, local_result)
         self.assertEqual(local_result.stdout, "unexpected-script\n")
+
+    def test_bash_c_opens_interactive_menu_and_downloads_tool(self):
+        result = subprocess.run(
+            ["script", "-qec", 'bash -c "$(cat proxmoxscripts.sh)"', "/dev/null"],
+            cwd=self.stage, input="docker-vm\n\n\n",
+            env=self.env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("Tool ID (Enter to quit)", result.stdout)
+        self.assertIn("Usage: bash docker-vm.sh", result.stdout)
+
+    def test_bash_c_rejects_local_mode(self):
+        result = subprocess.run(
+            ["bash", "-c", self.launcher.read_text(), str(self.launcher),
+             "--local", "--tool", "docker-vm"],
+            cwd=self.stage, env=self.env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2, result)
+        self.assertIn("from a checkout", result.stderr)
 
     def test_interactive_arguments_remain_literal(self):
         local = self.stage / "standalone/adguard-home.sh"
