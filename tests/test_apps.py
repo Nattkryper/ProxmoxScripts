@@ -72,6 +72,7 @@ class ApplicationTests(MockProxmox, unittest.TestCase):
             self.assertEqual(result.returncode, status, result)
         self.assertIn("ip=192.0.2.12/24,gw=192.0.2.1,tag=45,firewall=1",
                       (self.root / "dialog").read_text())
+        self.assertIn("Timezone: UTC", (self.root / "dialog").read_text())
         self.assertFalse((self.root / "mutation").exists())
 
     def test_lxc_preflight_contract(self):
@@ -103,6 +104,7 @@ if [[ $1 == exec ]]; then cat > "$STATE/guest-input"; fi
             calls = log.read_text().splitlines()
             self.assertEqual([line.split()[:2] for line in calls], [["create", "101"], ["start", "101"], ["exec", "101"]])
             self.assertIn("--unprivileged 1", calls[0])
+            self.assertTrue(calls[0].endswith("--timezone UTC"))
             self.assertNotIn("--features", calls[0])
             payload = (self.root / "guest-input").read_text()
             self.assertIn("apt-get", payload)

@@ -178,8 +178,11 @@ validate_settings() {
   if [[ -n $8 ]] && ! integer "$8" 1 4094; then
     error 'VLAN must be 1 to 4094.'; return 2
   fi
-  if [[ ! $9 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ || ! -f /usr/share/zoneinfo/$9 ]]; then
-    error 'Enter an installed timezone, such as Etc/UTC.'; return 2
+  if [[ $9 != UTC && $9 != host ]]; then
+    if [[ ! $9 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] ||
+       ! awk -F '\t' -v zone="$9" '$0 !~ /^#/ && $3 == zone { found=1 } END { exit !found }' /usr/share/zoneinfo/zone.tab; then
+      error 'Enter UTC, host, or a zone listed in /usr/share/zoneinfo/zone.tab.'; return 2
+    fi
   fi
 }
 
@@ -256,7 +259,7 @@ create_guest() {
 plan() {
   local action=$1 mode vmid hostname storage template bridge store
   local storage_json root_stores template_stores templates bridges preview net
-  local cores=2 memory=1024 disk=8 ip=dhcp gateway='' vlan='' zone=Etc/UTC
+  local cores=2 memory=1024 disk=8 ip=dhcp gateway='' vlan='' zone=UTC
   local -a options=() discovered=()
   mode=$(choose 'LXC configuration mode' default advanced) || return "$?"
   vmid=$(next_guest_id) || return 2
@@ -287,8 +290,9 @@ plan() {
     ip=$(input 'IPv4 CIDR or dhcp' "$ip") || return "$?"
     if [[ $ip != dhcp ]]; then gateway=$(input 'IPv4 gateway (optional)' "$gateway") || return "$?"; fi
     vlan=$(input 'VLAN tag (optional)' "$vlan") || return "$?"
-    zone=$(input 'IANA timezone' "$zone") || return "$?"
+    zone=$(input 'Proxmox timezone' "$zone") || return "$?"
   fi
+  if [[ $zone == Etc/UTC ]]; then zone=UTC; fi
   validate_settings "$vmid" "$hostname" "$cores" "$memory" "$disk" "$ip" "$gateway" "$vlan" "$zone" || return 2
   guest_id_available "$vmid" || return 2
   root_stores=$(storage_choices rootdir "$disk" <<<"$storage_json") || return 2

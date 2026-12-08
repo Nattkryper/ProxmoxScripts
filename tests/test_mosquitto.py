@@ -49,6 +49,7 @@ if [[ $1 == exec ]]; then cat > "$STATE/guest-script"; fi
         self.assertEqual(result.returncode, 0, result)
         dialogs = (self.root / "dialog").read_text()
         self.assertIn("ip=192.0.2.12/24,firewall=1,gw=192.0.2.1,tag=45", dialogs)
+        self.assertIn("Timezone: UTC", dialogs)
         self.assertFalse((self.root / "pct.log").exists())
 
     def test_broker_rejects_off_subnet_gateway(self):
@@ -114,6 +115,7 @@ if [[ $1 == -o ]]; then shift 4; fi
         self.assertEqual(result.returncode, 0, result)
         log = (self.root / "pct.log").read_text()
         self.assertIn("--unprivileged 1", log)
+        self.assertTrue(log.splitlines()[0].endswith("--timezone UTC"))
         self.assertIn("firewall=1", log)
         self.assertEqual(log.splitlines()[-2:], ["start 101", "exec 101 --keep-env 0 -- bash -s"])
         guest = (self.root / "guest-script").read_text()

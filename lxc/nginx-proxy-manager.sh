@@ -250,7 +250,6 @@ parse_config() {
 import json
 import re
 import sys
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
 TEMPLATE = rf"{NAME}:vztmpl/debian-(?:12|13)-[A-Za-z0-9_.+-]+\.tar\.(?:zst|gz|xz)"
@@ -296,12 +295,16 @@ def validate(args):
                                    or router.is_unspecified or router.is_multicast or router.is_loopback
                                    or (network.prefixlen < 31 and router in (network.network_address, network.broadcast_address))):
             raise ValueError("The gateway must be a different usable address on the guest subnet.")
+    if zone in ("UTC", "host"):
+        return
     try:
-        if not re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*", zone):
-            raise ValueError
-        ZoneInfo(zone)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise ValueError("Enter an installed IANA timezone, such as Etc/UTC.") from None
+        with open("/usr/share/zoneinfo/zone.tab", encoding="utf-8") as table:
+            if any(line.rstrip("\n").split("\t")[2:3] == [zone]
+                   for line in table if not line.lstrip().startswith("#")):
+                return
+    except OSError:
+        raise ValueError("Could not read the Proxmox timezone list.") from None
+    raise ValueError("Enter UTC, host, or a zone listed in /usr/share/zoneinfo/zone.tab.")
 
 
 def discover(kind, data):
@@ -390,7 +393,7 @@ lxc_plan() {
   template=$(choose 'Local Debian template' "${templates[@]}") || return "$?"
   bridge=$(choose 'Active network bridge' "${bridges[@]}") || return "$?"
   hostname="$APP-$vmid"
-  cores=$DEFAULT_CORES memory=$DEFAULT_MEMORY disk=$DEFAULT_DISK ip=dhcp gateway='' vlan='' zone=Etc/UTC
+  cores=$DEFAULT_CORES memory=$DEFAULT_MEMORY disk=$DEFAULT_DISK ip=dhcp gateway='' vlan='' zone=UTC
   if [[ $mode == advanced ]]; then
     vmid=$(input 'Guest ID' "$vmid") || return "$?"
     hostname="$APP-$vmid"
@@ -403,9 +406,10 @@ lxc_plan() {
       gateway=$(input 'IPv4 gateway (optional)' "$gateway") || return "$?"
     fi
     vlan=$(input 'VLAN tag (optional)' "$vlan") || return "$?"
-    zone=$(input 'IANA timezone' "$zone") || return "$?"
+    zone=$(input 'Proxmox timezone' "$zone") || return "$?"
   fi
 
+  if [[ $zone == Etc/UTC ]]; then zone=UTC; fi
   if ! parse_config validate "$vmid" "$hostname" "$cores" "$memory" "$disk" \
       "$bridge" "$ip" "$gateway" "$vlan" "$zone" "$storage" "$template"; then
     dialog --msgbox 'Invalid configuration. See the terminal diagnostics and start a new plan.' 9 72 || return "$?"

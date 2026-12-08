@@ -107,6 +107,20 @@ esac
         self.assertFalse((self.work / "template").exists())
         self.assertFalse((self.work / "forbidden").exists())
 
+    def test_adguard_timezone_uses_proxmox_names(self):
+        for value, passed in [("Etc/UTC", "UTC"), ("Europe/Oslo", "Europe/Oslo"),
+                              ("host", "host"), ("US/Eastern", None)]:
+            with self.subTest(zone=value):
+                result = self.run_file("adguard-home.sh", *self.adguard_args(), "--timezone", value)
+                if passed:
+                    self.assertEqual(result.returncode, 0, result)
+                    self.assertIn(f"--timezone {passed}", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result)
+                    self.assertIn("Invalid Proxmox timezone", result.stderr)
+        self.assertFalse(self.logs.exists())
+        self.assertFalse((self.work / "forbidden").exists())
+
     def test_adguard_apply_and_setup_address(self):
         self.env["ABSENT"] = "1"
         self.mock("pveam", f'''
