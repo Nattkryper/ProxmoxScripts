@@ -80,15 +80,101 @@ cp -- "$FIXTURES/${3#"$base"}" "$2"
         self.assertEqual(local_result.returncode, 0, local_result)
         self.assertEqual(local_result.stdout, "unexpected-script\n")
 
-    def test_bash_c_opens_interactive_menu_and_downloads_tool(self):
-        result = subprocess.run(
-            ["script", "-qec", 'bash -c "$(cat proxmoxscripts.sh)"', "/dev/null"],
-            cwd=self.stage, input="docker-vm\n\n\n",
-            env=self.env, capture_output=True, text=True, timeout=10,
-        )
+    def mock_program(self, name, source):
+        path = self.stage / name
+        path.write_text("#!/bin/bash\nset -eu\n" + source)
+        path.chmod(0o755)
+
+    def interactive(self, choices, input_text="\n", use_checkout=False):
+        (self.stage / "choices").write_text("\n".join(choices) + "\n")
+        self.mock_program("whiptail", r'''
+for arg; do printf '<%s>' "$arg"; done >>"$TMPDIR/dialog-log"
+echo >>"$TMPDIR/dialog-log"
+for arg; do [[ $arg != --msgbox ]] || exit 0; done
+IFS= read -r answer <"$TMPDIR/choices" || exit 1
+sed -i '1d' "$TMPDIR/choices"
+[[ $answer != ESC ]] || exit 1
+if [[ $answer == DEFAULT ]]; then answer="${!#}"; fi
+printf '%s' "$answer" >&2
+''')
+        launch = 'bash proxmoxscripts.sh --local' if use_checkout else 'bash -c "$(cat proxmoxscripts.sh)"'
+        result = subprocess.run(["script", "-qec", launch, "/dev/null"], cwd=self.stage,
+                                input=input_text, env=self.env, capture_output=True,
+                                text=True, timeout=12)
+        self.assertFalse(list(path for path in self.stage.glob("proxmoxscripts.*") if path.is_dir()))
+        return result
+
+    def fake_vm_host(self):
+        self.mock_program("pveversion", "echo pve-manager/9.0.0/mock\n")
+        self.mock_program("dpkg", "echo amd64\n")
+        self.mock_program("hostname", "echo test-node\n")
+        self.mock_program("pvesh", r'''
+[[ $1 == get ]] || exit 99
+case $2 in
+  /cluster/nextid) if [[ ${3:-} == --vmid ]]; then echo "$4"; else echo 801; fi ;;
+  /nodes/test-node/storage)
+    echo '[{"storage":"local-lvm","active":1,"avail":100000000000},{"storage":"offline","active":0,"avail":100000000000},{"storage":"Tiny","active":1,"avail":1000000000}]' ;;
+  /nodes/test-node/network)
+    echo '[{"iface":"vmbr0","type":"bridge","active":1},{"iface":"vmbr20","type":"bridge","active":1},{"iface":"vmbr1","type":"bridge","active":0}]' ;;
+  *) exit 99 ;;
+esac
+''')
+        for command in ("qm", "pct", "virt-customize", "qemu-img"):
+            self.mock_program(command, 'touch "$TMPDIR/mutation"; exit 99\n')
+
+    def test_bash_c_opens_keyboard_menu_and_previews_recommended_vm(self):
+        self.fake_vm_host()
+        result = self.interactive(["haos-vm", "preview", "DEFAULT", "DEFAULT",
+                                   "DEFAULT", "DEFAULT", "DEFAULT", "local-lvm", "vmbr0",
+                                   "DEFAULT", "ESC"])
         self.assertEqual(result.returncode, 0, result)
-        self.assertIn("Tool ID (Enter to quit)", result.stdout)
-        self.assertIn("Usage: bash docker-vm.sh", result.stdout)
+        dialogs = (self.stage / "dialog-log").read_text()
+        for item in ("--radiolist", "Space Select", "CPU cores", "Recommended: 2.",
+                     "Recommended: 4096.", "Recommended: 32.", "Network bridge"):
+            self.assertIn(item, dialogs)
+        for excluded in ("<offline>", "<Tiny>", "<vmbr1>"):
+            self.assertNotIn(excluded, dialogs)
+        self.assertIn("qm create 801 --name home-assistant --memory 4096 --cores 2", result.stdout)
+        self.assertFalse((self.stage / "mutation").exists())
+
+    def test_custom_vm_values_retry_validation_and_keep_create_confirmation(self):
+        self.fake_vm_host()
+        self.mock_program("id", "echo 0\n")
+        result = self.interactive(["haos-vm", "apply", "823", "custom-ha", "0", "6",
+                                   "8192", "48", "local-lvm", "vmbr20", "20", "ESC"],
+                                  input_text="not-confirmed\n\n")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("Enter a whole number from 2 to 64", (self.stage / "dialog-log").read_text())
+        self.assertIn("qm create 823 --name custom-ha --memory 8192 --cores 6", result.stdout)
+        self.assertIn("virtual disk to 48 GiB", result.stdout)
+        self.assertIn("bridge=vmbr20", result.stdout)
+        self.assertIn("tag=20", result.stdout)
+        self.assertIn("Type CREATE 823", result.stdout)
+        self.assertFalse((self.stage / "mutation").exists())
+
+    def test_cancel_vm_wizard_does_not_prepare_or_execute_tool(self):
+        self.fake_vm_host()
+        self.env["BAD_DOWNLOAD"] = "corrupt"
+        result = self.interactive(["haos-vm", "apply", "ESC", "ESC"], input_text="")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertNotIn("download and verify", result.stderr)
+        self.assertFalse((self.stage / "mutation").exists())
+
+    def test_docker_wizard_pins_image_and_passes_public_key_path(self):
+        self.fake_vm_host()
+        key = self.stage / "my public key.pub"
+        key.write_text("ssh-ed25519 mock-key\n")
+        vm = self.stage / "standalone/docker-vm.sh"
+        vm.parent.mkdir()
+        vm.write_text('printf "argument <%s>\\n" "$@"\n')
+        r = self.interactive(["docker-vm", "preview", "DEFAULT", "DEFAULT", "DEFAULT",
+                              "DEFAULT", "DEFAULT", "local-lvm", "vmbr0", "DEFAULT",
+                              str(key), "ESC"], use_checkout=True)
+        self.assertEqual(r.returncode, 0, r)
+        for arg in ("--dry-run", "docker", "20261130-2678", str(key)):
+            self.assertIn(f"argument <{arg}>", r.stdout)
+        self.assertIn("argument <34df5beb", r.stdout)
+        self.assertFalse((self.stage / "mutation").exists())
 
     def test_bash_c_rejects_local_mode(self):
         result = subprocess.run(
@@ -103,10 +189,9 @@ cp -- "$FIXTURES/${3#"$base"}" "$2"
         local = self.stage / "standalone/adguard-home.sh"
         local.parent.mkdir()
         local.write_text('printf "argument <%s>\\n" "$@"\n')
-        result = subprocess.run(
-            ["script", "-qec", "bash proxmoxscripts.sh --local", "/dev/null"], cwd=self.stage,
-            input='adguard-home\n--test "two words" "$(printf expanded)"\n\n',
-            env=self.env, capture_output=True, text=True, timeout=10,
+        result = self.interactive(
+            ["adguard-home", "manual", '--test "two words" "$(printf expanded)"', "ESC"],
+            use_checkout=True,
         )
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("argument <two words>", result.stdout)

@@ -77,23 +77,126 @@ open_stage() {
   trap 'exit 143' TERM
 }
 
-interactive_catalogue() {
-  local choice line status
-  local -a args
-  command -v python3 >/dev/null || { printf 'The interactive launcher requires Python 3.\n' >&2; return 1; }
+dialog() {
+  whiptail --backtitle 'ProxmoxScripts' "$@" 3>&1 1>&2 2>&3
+}
+
+pick_one() {
+  local title=$1 prompt=$2 key description state=ON
+  local -a choices=()
+  shift 2
+  while (( $# >= 2 )); do
+    key=$1 description=$2
+    choices+=("$key" "$description" "$state")
+    state=OFF
+    shift 2
+  done
+  dialog --title "$title" --notags --radiolist "$prompt
+↑/↓ Move · Space Select · Enter Continue · Esc Back" 20 76 12 "${choices[@]}"
+}
+
+input_box() {
+  dialog --title "$1" --inputbox "$2" 11 76 "$3"
+}
+
+number_box() {
+  local title=$1 recommended=$2 min=$3 max=$4 value
   while true; do
-    printf '\nProxmoxScripts %s — no live Proxmox validation\n' "$RELEASE"
-    list_tools
-    printf '\nTool ID (Enter to quit): '
-    IFS= read -r choice && [[ -n $choice ]] || return 0
-    find_tool "$choice" || continue
-    prepare_tool || continue
-    printf '\n%s\n' "$label"
-    bash "$script" --help || true
-    printf '\nArguments (Enter for %s, :back for menu): ' "$default"
-    IFS= read -r line || return 0
-    [[ $line != :back ]] || continue
-    if ! python3 -c '
+    value=$(input_box "$title" "Recommended: $recommended. Allowed: $min to $max.
+Press Enter to keep the shown value, or edit it." "$recommended") || return 10
+    if [[ $value =~ ^[1-9][0-9]{0,8}$ ]] && (( value >= min && value <= max )); then
+      printf '%s\n' "$value"
+      return
+    fi
+    dialog --msgbox "Enter a whole number from $min to $max." 8 56 || return 10
+  done
+}
+
+pve_get() {
+  local endpoint=$1
+  shift
+  pvesh get "$endpoint" "$@" --output-format json
+}
+
+vm_wizard() {
+  local mode=$1 node id_hint data row description vmid name storage bridge cores memory disk vlan key
+  local default_name=home-assistant
+  local -a choices=()
+  # The pinned, dated Debian image and SHA-512 are from Debian's published SHA512SUMS.
+  local docker_build=20261130-2678
+  local docker_sha=34df5beb4e112480ee30c205083cc0890ca2b9f27471b15dcf183799c3c5a547ce0b5fa75fcf1447a353ba077a9da1fee2820ef147027a977c57ffc3f8fe7af0
+  if ! command -v pvesh >/dev/null || ! command -v jq >/dev/null ||
+     ! command -v pveversion >/dev/null || [[ $(pveversion) != pve-manager/9.* ]]; then
+    printf 'The VM wizard needs a Proxmox VE 9 shell with jq.\n' >&2
+    return 1
+  fi
+  node=$(hostname -s) || return 1
+  if [[ ! $node =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then
+    printf 'Could not determine the Proxmox node name.\n' >&2
+    return 1
+  fi
+  id_hint=$(pve_get /cluster/nextid | jq -er 'tostring | select(test("^[1-9][0-9]{2,8}$"))') || {
+    printf 'Could not find an available VM ID.\n' >&2; return 1;
+  }
+  [[ $tool != docker-vm ]] || default_name=docker
+  vmid=$(number_box 'VM ID' "$id_hint" 100 999999999) || return 10
+  while true; do
+    name=$(input_box 'VM name' 'Use letters, numbers and hyphens. Start with a letter.' "$default_name") || return 10
+    [[ $name =~ ^[A-Za-z][A-Za-z0-9-]{0,30}$ ]] && break
+    dialog --msgbox 'Enter a name with at most 31 letters, numbers or hyphens.' 8 65 || return 10
+  done
+  cores=$(number_box 'CPU cores' 2 2 64) || return 10
+  memory=$(number_box 'RAM in MiB (4096 MiB = 4 GiB)' 4096 2048 262144) || return 10
+  disk=$(number_box 'Disk size in GiB' 32 32 2048) || return 10
+  data=$(pve_get "/nodes/$node/storage" --content images --enabled 1 |
+    jq -r --argjson disk "$disk" '
+      [.[] | select(.active == 1 and ((.enabled // 1) == 1) and
+        ((.storage // "") | test("^[A-Za-z][A-Za-z0-9-]{0,30}$")) and
+        (.avail | type == "number") and .avail >= (($disk + 1) * 1073741824))] |
+      sort_by(if .storage == "local-lvm" then 0 else 1 end, .storage)[] |
+      [.storage, ((.avail / 1073741824 | floor | tostring) + " GiB free")] | @tsv') || return 1
+  while IFS=$'\t' read -r row description; do
+    [[ -z $row ]] || choices+=("$row" "$row — $description")
+  done <<<"$data"
+  if (( ${#choices[@]} == 0 )); then
+    printf 'No active VM storage has enough free space for %s GiB.\n' "$disk" >&2
+    return 1
+  fi
+  storage=$(pick_one 'VM storage' 'Select where to store the VM disk.' "${choices[@]}") || return 10
+  choices=()
+  data=$(pve_get "/nodes/$node/network" | jq -r '
+    [.[] | select(.active == 1 and (.type == "bridge" or .type == "OVSBridge")
+      and ((.iface // "") | test("^[A-Za-z][A-Za-z0-9-]{0,30}$")))] |
+    sort_by(if .iface == "vmbr0" then 0 else 1 end, .iface)[] | .iface') || return 1
+  while IFS= read -r row; do [[ -z $row ]] || choices+=("$row" "$row"); done <<<"$data"
+  if (( ${#choices[@]} == 0 )); then printf 'No supported active bridge found.\n' >&2; return 1; fi
+  bridge=$(pick_one 'Network bridge' 'Select the bridge for your test network.' "${choices[@]}") || return 10
+  while true; do
+    vlan=$(input_box 'VLAN tag (optional)' 'Leave empty for no VLAN tag on the virtual NIC. The VM uses DHCP.' '') || return 10
+    if [[ -z $vlan ]] || { [[ $vlan =~ ^[1-9][0-9]{0,3}$ ]] && (( vlan <= 4094 )); }; then break; fi
+    dialog --msgbox 'Enter a VLAN tag from 1 to 4094, or leave it empty.' 8 65 || return 10
+  done
+
+  args=("$mode" --id "$vmid" --name "$name" --cores "$cores" --memory "$memory"
+        --disk "$disk" --storage "$storage" --bridge "$bridge")
+  if [[ -n $vlan ]]; then args+=(--vlan "$vlan"); fi
+  if [[ $tool == docker-vm ]]; then
+    key="${HOME:-/root}/.ssh/id_ed25519.pub"
+    while true; do
+      key=$(input_box 'SSH public key for the Docker VM' 'Enter the full path on this Proxmox node to a readable Ed25519 public key. Copy your .pub file here first if needed. Never enter your private key.' "$key") || return 10
+      [[ -f $key && -r $key ]] && break
+      dialog --msgbox 'Public key file not found or unreadable on this node.' 8 68 || return 10
+    done
+    args+=(--build "$docker_build" --sha512 "$docker_sha" --key "$key")
+  fi
+}
+
+manual_arguments() {
+  local line
+  dialog --title "$label" --msgbox "$(bash "$script" --help)" 22 76 >/dev/null || return 10
+  line=$(input_box 'Advanced options' "Enter the standalone script's arguments, or leave empty for $default." '') || return 10
+  command -v python3 >/dev/null || { printf 'Manual argument parsing requires Python 3.\n' >&2; return 1; }
+  if ! python3 -c '
 import os, shlex, sys
 try:
     args = shlex.split(sys.stdin.read())
@@ -101,14 +204,67 @@ except ValueError:
     sys.exit("Unmatched quote or escape. Enter options again.")
 sys.stdout.buffer.writelines(os.fsencode(arg) + b"\0" for arg in args)
 ' <<<"$line" >"$stage/args"; then
-      continue
+    return 1
+  fi
+  mapfile -d '' -t args <"$stage/args"
+  rm -f -- "$stage/args"
+  if (( ${#args[@]} == 0 )); then args=("$default"); fi
+}
+
+pause_menu() {
+  printf '\nPress Enter to return to the catalogue... '
+  IFS= read -r _ || return 0
+}
+
+interactive_catalogue() {
+  local entry key name choice action status
+  local -a menu=() options=() args=()
+  command -v whiptail >/dev/null || {
+    printf 'The interactive catalogue requires whiptail. Install it explicitly or use --tool ID.\n' >&2; return 1;
+  }
+  for entry in "${TOOLS[@]}"; do
+    IFS='|' read -r key name _ <<<"$entry"
+    menu+=("$key" "$name")
+  done
+  while true; do
+    choice=$(pick_one 'Choose an installer or tool' 'Select one app or tool, or press Esc to quit.' "${menu[@]}") || return 0
+    find_tool "$choice" || continue
+    case "$tool" in
+      docker-vm|haos-vm)
+        options=(preview 'VM wizard: preview only (recommended first)'
+                 apply 'VM wizard: review and create with confirmation') ;;
+      mosquitto|zigbee2mqtt|vaultwarden|jellyfin|nginx-proxy-manager)
+        options=(preview 'Preview installer (no changes)'
+                 apply 'Review and install with confirmation') ;;
+      *) options=(default "Run the safe default ($default)") ;;
+    esac
+    action=$(pick_one "$label" 'Choose how to run it.' "${options[@]}" manual 'Advanced: enter script arguments') || continue
+    args=() status=0
+    if [[ $action == preview || $action == apply ]]; then
+      local mode=--dry-run
+      [[ $action != apply ]] || mode=--apply
+      if [[ $tool == docker-vm || $tool == haos-vm ]]; then
+        vm_wizard "$mode" || status=$?
+        if (( status != 0 )); then
+          if (( status != 10 )); then pause_menu; fi
+          continue
+        fi
+      else
+        args=("$mode")
+      fi
     fi
-    mapfile -d '' -t args <"$stage/args"
-    rm -f -- "$stage/args"
-    if (( ${#args[@]} == 0 )); then args=("$default"); fi
-    status=0
+    prepare_tool || { pause_menu; continue; }
+    if [[ $action == default ]]; then args=("$default"); fi
+    if [[ $action == manual ]]; then
+      manual_arguments || status=$?
+      if (( status != 0 )); then
+        if (( status != 10 )); then pause_menu; fi
+        continue
+      fi
+    fi
     bash "$script" "${args[@]}" || status=$?
     (( status == 0 )) || printf 'Tool exited with status %s.\n' "$status" >&2
+    pause_menu
   done
 }
 

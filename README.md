@@ -20,13 +20,25 @@ Each entry below is one readable Bash file. No Git clone, bootstrap or additiona
 
 ## Open the full catalogue
 
-Paste this command into a Proxmox VE 9 shell on a disposable test node. It opens a menu with every installer and maintenance tool. Choose a tool by ID. The menu shows its options and accepts the same arguments as the standalone script. Press Enter for the default read-only action or enter explicit options to preview and apply. Each tool handles its own confirmation.
+In this checkout, open the new menu with `bash proxmoxscripts.sh --local`.
+Use **Up/Down** to move, **Space** to select, **Enter** to continue and **Esc**
+to go back. No tool IDs or command-line options are required for the Docker VM
+and Home Assistant OS VM wizards. By default they only show the plan. Each offers
+2 cores, 4096 MiB RAM and 32 GiB disk; edit any value before continuing. Select
+detected storage and a network bridge, with an optional VLAN tag. Docker also
+needs an Ed25519 public key file on the node. The wizard uses a dated Debian
+cloud image with a reviewed SHA-512 from Debian's published checksum list.
+
+The new menu requires Whiptail. Preview first on a disposable Proxmox VE 9 node.
+The creation mode still shows the exact plan and asks you to type `CREATE ID`.
+An advanced option preserves the standalone arguments. Calibre-Web-Automated runs
+inside the Docker VM, not on the Proxmox node.
+
+The existing beta tag remains unchanged. Its older catalogue launcher is:
 
 ```bash
 s=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.0-beta.3/proxmoxscripts.sh) && bash -c "$s"
 ```
-
-The launcher uses Bash, curl, sha256sum, and Python 3. Selected tools report their own prerequisites. Calibre-Web-Automated runs inside the Docker VM. For a review-first workflow, inspect the [launcher source](https://github.com/Nattkryper/ProxmoxScripts/blob/v0.1.0-beta.3/proxmoxscripts.sh), download that file, and run `bash proxmoxscripts.sh`. Remote tools are checked against the SHA-256 hashes embedded in the launcher.
 
 ## Individual commands
 
