@@ -214,12 +214,18 @@ print_command pct push "$vmid" '<verified-binary>' /usr/local/bin/AdGuardHome --
 print_command pct push "$vmid" '<inline-service>' /etc/systemd/system/adguard-home.service --perms 0644
 print_command pct exec "$vmid" -- systemctl enable --now adguard-home.service
 print_command pct exec "$vmid" -- systemctl is-active --quiet adguard-home.service
-(( apply )) || exit 0
+if (( ! apply )); then
+  printf 'Preview complete. No template downloaded or container created.\n'
+  exit 0
+fi
 
 need id pct curl sha256sum tar mktemp rm
 [[ $(id -u) == 0 ]] || fail 'Apply requires root.'
-read -r -p "Type CREATE $vmid to proceed: " answer || exit 0
-[[ $answer == "CREATE $vmid" ]] || exit 0
+printf 'Type CREATE %s to proceed, or press Enter to cancel: ' "$vmid"
+if ! IFS= read -r answer || [[ $answer != "CREATE $vmid" ]]; then
+  printf '\nInstallation cancelled. No template downloaded or container created.\n'
+  exit 0
+fi
 umask 077
 stage=$(mktemp -d "${TMPDIR:-/tmp}/adguard-home.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -247,5 +253,5 @@ if ! pct start "$vmid" ||
    ! pct exec "$vmid" -- systemctl is-active --quiet adguard-home.service; then
   fail "Guest $vmid was left in place. Check the PVE task and pct exec $vmid -- journalctl -u adguard-home.service."
 fi
-printf 'Guest %s is running and adguard-home.service is active.\n' "$vmid"
+printf 'Installation complete. Guest %s is running and adguard-home.service is active.\n' "$vmid"
 setup_address
