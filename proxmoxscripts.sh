@@ -3,10 +3,13 @@
 set -euo pipefail
 
 readonly RELEASE=v0.1.0-beta.3
-readonly BASE="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/$RELEASE"
+readonly RAW=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts
+readonly BASE="$RAW/refs/tags/$RELEASE"
+# The AdGuard status/confirmation fix is pinned to a PR commit. Other tools still use the beta.
+readonly ADGUARD_REV=c6704142ff7240c118bb9264cedc447f68fa5ddb
 # ID | label | repository path | action for blank interactive input | SHA-256
 readonly -a TOOLS=(
-  'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|2cf646d7cc284a5c61263533f15ce877d760c1bd79bd738c26600fa4832b1d64'
+  'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|ba62d5ade3bea365224df07bd5fd47f90d376d5e68f64fb00db66dc462ab1f3c'
   'mosquitto|Mosquitto LXC|lxc/mosquitto.sh|--dry-run|8f93192090a22dfeb1fc88b571c265c8dd74f090c7468bedfb02880b756269f9'
   'zigbee2mqtt|Zigbee2MQTT LXC|lxc/zigbee2mqtt.sh|--dry-run|98dca350878ee006685fd6dbc528e896a4bee5809f1ec7831523d6e67583a234'
   'vaultwarden|Vaultwarden LXC|lxc/vaultwarden.sh|--dry-run|c3f0020abfe6d9926362331d72a625201b530c7e32ee7ee871fb9914dacef572'
@@ -47,6 +50,8 @@ find_tool() {
 }
 
 prepare_tool() {
+  local source_base=$BASE
+  if [[ $tool == adguard-home ]]; then source_base="$RAW/$ADGUARD_REV"; fi
   if (( use_checkout )); then
     script="$ROOT/$relative"
     [[ -f $script ]] && return 0
@@ -62,9 +67,9 @@ prepare_tool() {
   fi
   if ! curl --disable --fail --silent --show-error --proto '=https' --tlsv1.2 \
       --connect-timeout 10 --max-time 60 --max-filesize 1048576 \
-      --output "$script.partial" "$BASE/$relative" ||
+      --output "$script.partial" "$source_base/$relative" ||
     ! printf '%s  %s\n' "$digest" "$tool.sh.partial" | (cd -- "$stage" && sha256sum --check --status); then
-    printf 'Could not download and verify %s from %s.\n' "$tool" "$RELEASE" >&2
+    printf 'Could not download and verify %s from its pinned source.\n' "$tool" >&2
     return 1
   fi
   mv -- "$script.partial" "$script"
@@ -266,6 +271,20 @@ pause_menu() {
   IFS= read -r _ || return 0
 }
 
+continue_adguard_install() {
+  local plan="$stage/adguard-preview.txt"
+  if ! bash "$script" "${args[@]}" >"$plan"; then
+    cat -- "$plan"
+    return 1
+  fi
+  dialog --title 'AdGuard Home installation plan (Tab to OK, then Enter)' --scrolltext --textbox "$plan" 22 78 || return 10
+  dialog --title 'AdGuard Home preview complete' --defaultno \
+    --yes-button 'Continue to install' --no-button 'Return to catalogue' --yesno \
+    'No template was downloaded and no container was created. Continue with these exact settings to review the plan and type CREATE ID?' \
+    12 76 || return 10
+  args[0]=--apply
+}
+
 interactive_catalogue() {
   local entry key name choice action status
   local -a menu=() options=() args=()
@@ -281,7 +300,7 @@ interactive_catalogue() {
     find_tool "$choice" || continue
     case "$tool" in
       adguard-home)
-        options=(preview 'Preview AdGuard Home installation (no changes)'
+        options=(preview 'Preview AdGuard Home and optionally continue to install'
                  apply 'Review and install AdGuard Home with confirmation') ;;
       docker-vm|haos-vm)
         options=(preview 'VM wizard: preview only (recommended first)'
@@ -310,6 +329,13 @@ interactive_catalogue() {
     if [[ $action == default ]]; then args=("$default"); fi
     if [[ $action == manual ]]; then
       manual_arguments || status=$?
+      if (( status != 0 )); then
+        if (( status != 10 )); then pause_menu; fi
+        continue
+      fi
+    fi
+    if [[ $tool == adguard-home && $action == preview ]]; then
+      continue_adguard_install || status=$?
       if (( status != 0 )); then
         if (( status != 10 )); then pause_menu; fi
         continue

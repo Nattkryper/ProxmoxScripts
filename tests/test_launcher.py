@@ -17,17 +17,33 @@ class LauncherTests(unittest.TestCase):
         self.launcher = self.stage / "proxmoxscripts.sh"
         shutil.copyfile(ROOT / self.launcher.name, self.launcher)
         self.env = dict(os.environ, PATH=f"{self.stage}:{os.environ['PATH']}",
-                        TMPDIR=str(self.stage), FIXTURES=str(ROOT))
+                        TMPDIR=str(self.stage), FIXTURES=str(ROOT),
+                        LAUNCHER_URL="https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/"
+                                     "feat/keyboard-vm-wizard/proxmoxscripts.sh")
         curl = self.stage / "curl"
         curl.write_text("""#!/bin/bash
 set -eu
+if [[ $1 == -qfsS && ${!#} == "$LAUNCHER_URL" ]]; then
+  cat -- "$FIXTURES/proxmoxscripts.sh"
+  exit
+fi
 [[ $1 == --disable ]]
+if [[ ${!#} == https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.0/AdGuardHome_linux_amd64.tar.gz ]]; then
+  [[ ${MOCK_ADGUARD_ASSET:-} == 1 ]]
+  while [[ $1 != -o ]]; do shift; done
+  echo fixture >"$2"
+  exit
+fi
 while [[ $1 != --output ]]; do shift; done
-base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/
-[[ $3 == "$base"* ]]
+base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts
+case "$3" in
+  "$base/c6704142ff7240c118bb9264cedc447f68fa5ddb/standalone/adguard-home.sh") path=standalone/adguard-home.sh ;;
+  "$base/refs/tags/v0.1.0-beta.3/"*) path=${3#"$base/refs/tags/v0.1.0-beta.3/"} ;;
+  *) exit 99 ;;
+esac
 if [[ ${BAD_DOWNLOAD:-} == partial ]]; then echo partial >"$2"; exit 22; fi
 if [[ ${BAD_DOWNLOAD:-} == corrupt ]]; then echo 'echo unexpected-script' >"$2"; exit 0; fi
-cp -- "$FIXTURES/${3#"$base"}" "$2"
+cp -- "$FIXTURES/$path" "$2"
 """)
         curl.chmod(0o755)
 
@@ -90,14 +106,26 @@ cp -- "$FIXTURES/${3#"$base"}" "$2"
         self.mock_program("whiptail", r'''
 for arg; do printf '<%s>' "$arg"; done >>"$TMPDIR/dialog-log"
 echo >>"$TMPDIR/dialog-log"
-for arg; do [[ $arg != --msgbox ]] || exit 0; done
+is_confirm=0
+last=${!#}
+while (( $# )); do
+  case "$1" in
+    --msgbox) exit 0 ;;
+    --textbox) cat -- "$2"; exit ;;
+    --yesno) is_confirm=1 ;;
+  esac
+  shift
+done
 IFS= read -r answer <"$TMPDIR/choices" || exit 1
 sed -i '1d' "$TMPDIR/choices"
 [[ $answer != ESC ]] || exit 1
-if [[ $answer == DEFAULT ]]; then answer="${!#}"; fi
+if (( is_confirm )); then [[ $answer == YES ]]; exit; fi
+if [[ $answer == DEFAULT ]]; then answer="$last"; fi
 printf '%s' "$answer" >&2
 ''')
-        launch = 'bash proxmoxscripts.sh --local' if use_checkout else 'bash -c "$(cat proxmoxscripts.sh)"'
+        launch = 'bash proxmoxscripts.sh --local' if use_checkout else (
+            """s=$(curl -qfsS --proto '=https' --tlsv1.2 "$LAUNCHER_URL") && [ -n "$s" ] && bash -c "$s" """
+        )
         result = subprocess.run(["script", "-qec", launch, "/dev/null"], cwd=self.stage,
                                 input=input_text, env=self.env, capture_output=True,
                                 text=True, timeout=12)
@@ -132,7 +160,7 @@ esac
     fi
 ''')
         original = original.replace('/nodes/test-node/network)', r'''/nodes/test-node/storage/local/content)
-    if [[ ${TEMPLATE_INSTALLED:-} == 1 ]]; then
+    if [[ ${TEMPLATE_INSTALLED:-} == 1 || -f $TMPDIR/template-downloaded ]]; then
       echo '[{"volid":"local:vztmpl/debian-13-standard_13.1-1_amd64.tar.zst"},{"volid":"local:vztmpl/ubuntu-24-standard_24.01_amd64.tar.zst"}]'
     else echo '[]'; fi ;;
   /nodes/test-node/network)''')
@@ -150,8 +178,10 @@ esac
         valid = "local:debian-13-standard_13.1-1_amd64.tar.zst"
         result = self.interactive(["adguard-home", "preview", "DEFAULT", "DEFAULT",
                                    "DEFAULT", "DEFAULT", "DEFAULT", "local-lvm",
-                                   "vmbr0", "DEFAULT", valid, "ESC"])
+                                   "vmbr0", "DEFAULT", valid, "NO", "ESC"], input_text="")
         self.assertEqual(result.returncode, 0, result)
+        self.assertIn("Preview complete. No template downloaded or container created.", result.stdout)
+        self.assertNotIn("Type CREATE 801", result.stdout)
         self.assertIn("pct create 801 local:vztmpl/debian-13-standard_13.1-1_amd64.tar.zst", result.stdout)
         self.assertIn("--cores 2 --memory 1024 --rootfs local-lvm:8", result.stdout)
         self.assertNotIn("pveam download", result.stdout)
@@ -168,7 +198,57 @@ esac
         self.assertIn("pveam download local debian-13-standard_13.1-1_amd64.tar.zst", result.stdout)
         self.assertIn("--cores 3 --memory 2048 --rootfs local-lvm:12", result.stdout)
         self.assertIn("Type CREATE 825", result.stdout)
+        self.assertIn("Installation cancelled. No template downloaded or container created.", result.stdout)
         self.assertFalse((self.stage / "mutation").exists())
+
+    def allow_adguard_install(self):
+        self.env["MOCK_ADGUARD_ASSET"] = "1"
+        self.mock_program("pveam", r'''
+case "$*" in
+  "available --section system") echo "system debian-13-standard_13.1-1_amd64.tar.zst" ;;
+  "download local debian-13-standard_13.1-1_amd64.tar.zst")
+    touch "$TMPDIR/template-downloaded" ;;
+  *) exit 99 ;;
+esac
+''')
+        self.mock_program("sha256sum", r'''
+IFS= read -r specification
+if [[ $specification == *'/AdGuardHome_linux_amd64.tar.gz' ]]; then
+  read -r hash archive <<<"$specification"
+  [[ $hash == 19e023d98eb42eb1cdbfd6e4b6ebc937dade59e969506c62eafb3a3d6d2c1e4f && -s $archive ]]
+else
+  /usr/bin/sha256sum "$@" <<<"$specification"
+fi
+''')
+        self.mock_program("tar", '[[ $1 == -xOzf && -s $2 && $3 == ./AdGuardHome/AdGuardHome ]]; echo binary\n')
+        self.mock_program("pct", r'''
+printf '%s\n' "$*" >>"$TMPDIR/pct-calls"
+if [[ $1 == create ]]; then
+  [[ -e $TMPDIR/template-downloaded ]]
+fi
+if [[ $* == "exec 825 -- ip -o -4 address show dev eth0 scope global" ]]; then
+  echo "2: eth0 inet 192.0.2.8/24 scope global eth0"
+fi
+''')
+
+    def test_adguard_preview_continues_into_confirmed_install_without_reentering_settings(self):
+        self.fake_adguard_host(template=False)
+        self.allow_adguard_install()
+        result = self.interactive(["adguard-home", "preview", "825", "test-adguard",
+                                   "3", "2048", "12", "local-lvm", "vmbr20", "20",
+                                   "local", "debian-13-standard_13.1-1_amd64.tar.zst", "YES", "ESC"],
+                                  input_text="CREATE 825\n\n")
+        self.assertEqual(result.returncode, 0, result)
+        for message in ("Preview complete.", "Type CREATE 825",
+                        "Installation complete. Guest 825 is running", "http://192.0.2.8:3000"):
+            self.assertIn(message, result.stdout)
+        commands = (self.stage / "pct-calls").read_text().splitlines()
+        self.assertEqual([line.split()[0] for line in commands],
+                         ["create", "start", "exec", "push", "push", "exec", "exec", "exec"])
+        self.assertIn("--hostname test-adguard --cores 3 --memory 2048 --rootfs local-lvm:12", commands[0])
+        self.assertIn("bridge=vmbr20,ip=dhcp,ip6=manual,tag=20", commands[0])
+        self.assertEqual((self.stage / "dialog-log").read_text().count("<CT ID>"), 1)
+        self.assertTrue((self.stage / "template-downloaded").exists())
 
     def test_adguard_no_template_gives_a_specific_next_step(self):
         self.fake_adguard_host(template=False, catalogue=False)

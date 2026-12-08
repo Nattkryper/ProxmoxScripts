@@ -29,13 +29,19 @@ detected storage and a network bridge, with an optional VLAN tag. Docker also
 needs an Ed25519 public key file on the node. The wizard uses a dated Debian
 cloud image with a reviewed SHA-512 from Debian's published checksum list.
 
-For **AdGuard Home LXC**, select **Preview AdGuard Home installation** or
-**Review and install AdGuard Home**. Recommended: 2 cores, 1024 MiB RAM and 8 GiB
-disk. Select rootfs storage, a bridge, and a Debian template. If you have no
-local template, the wizard can show a template download as part of the plan.
-No download or CT creation occurs until you type the requested `CREATE ID`
-in installation mode. The wizard uses DHCP and does not change the node’s DNS.
-The guest must be able to reach the internet from the selected network.
+For **AdGuard Home LXC**, select **Preview AdGuard Home and optionally continue
+to install**. Recommended: 2 cores, 1024 MiB RAM and 8 GiB disk. Select rootfs
+storage, a bridge, and a Debian template. If you have no local template, the
+plan can include its download. Use **Tab** to select **OK** on the plan and
+press **Enter**. Choose **Continue to install** to reuse those settings, or
+**Return to catalogue** to finish after preview. You can also choose **Review and install
+AdGuard Home** from the first menu.
+
+Template download and CT creation require typing the exact `CREATE ID` shown
+in the terminal. A blank or incorrect response cancels the installation. A
+successful run reports the guest ID, service status and setup URL when an
+address is available. The wizard uses DHCP and leaves the node’s DNS settings
+in place.
 
 The new menu requires Whiptail. Preview first on a disposable Proxmox VE 9 node.
 The creation mode still shows the exact plan and asks you to type `CREATE ID`.
