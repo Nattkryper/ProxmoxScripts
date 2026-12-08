@@ -118,16 +118,64 @@ pve_get() {
   pvesh get "$endpoint" "$@" --output-format json
 }
 
-vm_wizard() {
+adguard_template() {
+  local sid data volumes selected file
+  local -a repositories=() installed=() downloads=()
+  local pattern='^debian-(12|13)-standard_[0-9][0-9A-Za-z.+~_-]*_amd64\.tar\.(zst|gz|xz)$'
+  data=$(pve_get "/nodes/$1/storage" --content vztmpl --enabled 1 | jq -r '
+    [.[] | select(.active == 1 and ((.enabled // 1) == 1) and
+      ((.storage // "") | test("^[A-Za-z][A-Za-z0-9-]{0,30}$")))] |
+    sort_by(if .storage == "local" then 0 else 1 end, .storage)[] | .storage') || return 1
+  while IFS= read -r sid; do
+    [[ -n $sid ]] || continue
+    repositories+=("$sid" "$sid")
+    volumes=$(pve_get "/nodes/$1/storage/$sid/content" --content vztmpl |
+      jq -r --arg sid "$sid" --arg re "$pattern" '
+        [ .[] | .volid? // "" | select(startswith($sid + ":vztmpl/")) |
+        split("/") | .[1] | select(test($re)) ] | sort | reverse[]') || return 1
+    while IFS= read -r file; do
+      [[ -z $file ]] || installed+=("$sid:$file" "$file ($sid)")
+    done <<<"$volumes"
+  done <<<"$data"
+  if (( ${#repositories[@]} == 0 )); then
+    printf 'No active storage accepts CT templates. Enable content type Container template on a test-node storage.\n' >&2
+    return 1
+  fi
+  if (( ${#installed[@]} )); then
+    selected=$(pick_one 'Debian container template' 'Select a locally stored Debian 12 or 13 template. Debian 13 is preferred.' "${installed[@]}") || return 10
+    args+=(--template "$selected")
+    return
+  fi
+  if command -v pveam >/dev/null && data=$(pveam available --section system); then
+    while IFS= read -r file; do
+      [[ $file =~ $pattern ]] || continue
+      downloads+=("$file" "$file")
+    done < <(awk '$1 == "system" {print $2}' <<<"$data" | sort -Vr)
+  fi
+  if (( ${#downloads[@]} == 0 )); then
+    printf 'No suitable Debian template found. In the Proxmox web UI open node > local > CT Templates > Templates and download a Debian 13 standard AMD64 template, then retry.\n' >&2
+    return 1
+  fi
+  sid=$(pick_one 'Template storage' 'No Debian template is installed. Select where Proxmox may save the template after confirmation.' "${repositories[@]}") || return 10
+  file=$(pick_one 'Debian template to download' 'Choose an official template. Preview does not download anything.' "${downloads[@]}") || return 10
+  args+=(--template "$sid:$file" --download-template)
+}
+
+guest_wizard() {
   local mode=$1 node id_hint data row description vmid name storage bridge cores memory disk vlan key
-  local default_name=home-assistant
+  local default_name=home-assistant guest=VM content=images margin=1
+  local memory_default=4096 disk_default=32 cores_min=2 cores_max=64 memory_min=2048 disk_min=32
+  if [[ $tool == adguard-home ]]; then
+    default_name=adguard-home guest=CT content=rootdir margin=0
+    memory_default=1024 disk_default=8 cores_min=1 cores_max=128 memory_min=512 disk_min=2
+  fi
   local -a choices=()
   # The pinned, dated Debian image and SHA-512 are from Debian's published SHA512SUMS.
   local docker_build=20261130-2678
   local docker_sha=34df5beb4e112480ee30c205083cc0890ca2b9f27471b15dcf183799c3c5a547ce0b5fa75fcf1447a353ba077a9da1fee2820ef147027a977c57ffc3f8fe7af0
   if ! command -v pvesh >/dev/null || ! command -v jq >/dev/null ||
      ! command -v pveversion >/dev/null || [[ $(pveversion) != pve-manager/9.* ]]; then
-    printf 'The VM wizard needs a Proxmox VE 9 shell with jq.\n' >&2
+    printf 'The installer wizard needs a Proxmox VE 9 shell with jq.\n' >&2
     return 1
   fi
   node=$(hostname -s) || return 1
@@ -139,30 +187,30 @@ vm_wizard() {
     printf 'Could not find an available VM ID.\n' >&2; return 1;
   }
   [[ $tool != docker-vm ]] || default_name=docker
-  vmid=$(number_box 'VM ID' "$id_hint" 100 999999999) || return 10
+  vmid=$(number_box "$guest ID" "$id_hint" 100 999999999) || return 10
   while true; do
-    name=$(input_box 'VM name' 'Use letters, numbers and hyphens. Start with a letter.' "$default_name") || return 10
+    name=$(input_box "$guest name" 'Use letters, numbers and hyphens. Start with a letter.' "$default_name") || return 10
     [[ $name =~ ^[A-Za-z][A-Za-z0-9-]{0,30}$ ]] && break
     dialog --msgbox 'Enter a name with at most 31 letters, numbers or hyphens.' 8 65 || return 10
   done
-  cores=$(number_box 'CPU cores' 2 2 64) || return 10
-  memory=$(number_box 'RAM in MiB (4096 MiB = 4 GiB)' 4096 2048 262144) || return 10
-  disk=$(number_box 'Disk size in GiB' 32 32 2048) || return 10
-  data=$(pve_get "/nodes/$node/storage" --content images --enabled 1 |
-    jq -r --argjson disk "$disk" '
+  cores=$(number_box 'CPU cores' 2 "$cores_min" "$cores_max") || return 10
+  memory=$(number_box 'RAM in MiB (4096 MiB = 4 GiB)' "$memory_default" "$memory_min" 262144) || return 10
+  disk=$(number_box 'Disk size in GiB' "$disk_default" "$disk_min" 2048) || return 10
+  data=$(pve_get "/nodes/$node/storage" --content "$content" --enabled 1 |
+    jq -r --argjson disk "$disk" --argjson margin "$margin" '
       [.[] | select(.active == 1 and ((.enabled // 1) == 1) and
         ((.storage // "") | test("^[A-Za-z][A-Za-z0-9-]{0,30}$")) and
-        (.avail | type == "number") and .avail >= (($disk + 1) * 1073741824))] |
+        (.avail | type == "number") and .avail >= (($disk + $margin) * 1073741824))] |
       sort_by(if .storage == "local-lvm" then 0 else 1 end, .storage)[] |
       [.storage, ((.avail / 1073741824 | floor | tostring) + " GiB free")] | @tsv') || return 1
   while IFS=$'\t' read -r row description; do
     [[ -z $row ]] || choices+=("$row" "$row — $description")
   done <<<"$data"
   if (( ${#choices[@]} == 0 )); then
-    printf 'No active VM storage has enough free space for %s GiB.\n' "$disk" >&2
+    printf 'No active %s storage has enough free space for %s GiB.\n' "$guest" "$disk" >&2
     return 1
   fi
-  storage=$(pick_one 'VM storage' 'Select where to store the VM disk.' "${choices[@]}") || return 10
+  storage=$(pick_one "$guest storage" "Select where to store the $guest disk." "${choices[@]}") || return 10
   choices=()
   data=$(pve_get "/nodes/$node/network" | jq -r '
     [.[] | select(.active == 1 and (.type == "bridge" or .type == "OVSBridge")
@@ -172,7 +220,7 @@ vm_wizard() {
   if (( ${#choices[@]} == 0 )); then printf 'No supported active bridge found.\n' >&2; return 1; fi
   bridge=$(pick_one 'Network bridge' 'Select the bridge for your test network.' "${choices[@]}") || return 10
   while true; do
-    vlan=$(input_box 'VLAN tag (optional)' 'Leave empty for no VLAN tag on the virtual NIC. The VM uses DHCP.' '') || return 10
+    vlan=$(input_box 'VLAN tag (optional)' 'Leave empty for no VLAN tag on the virtual NIC. The guest uses DHCP.' '') || return 10
     if [[ -z $vlan ]] || { [[ $vlan =~ ^[1-9][0-9]{0,3}$ ]] && (( vlan <= 4094 )); }; then break; fi
     dialog --msgbox 'Enter a VLAN tag from 1 to 4094, or leave it empty.' 8 65 || return 10
   done
@@ -180,7 +228,9 @@ vm_wizard() {
   args=("$mode" --id "$vmid" --name "$name" --cores "$cores" --memory "$memory"
         --disk "$disk" --storage "$storage" --bridge "$bridge")
   if [[ -n $vlan ]]; then args+=(--vlan "$vlan"); fi
-  if [[ $tool == docker-vm ]]; then
+  if [[ $tool == adguard-home ]]; then
+    adguard_template "$node" || return $?
+  elif [[ $tool == docker-vm ]]; then
     key="${HOME:-/root}/.ssh/id_ed25519.pub"
     while true; do
       key=$(input_box 'SSH public key for the Docker VM' 'Enter the full path on this Proxmox node to a readable Ed25519 public key. Copy your .pub file here first if needed. Never enter your private key.' "$key") || return 10
@@ -230,6 +280,9 @@ interactive_catalogue() {
     choice=$(pick_one 'Choose an installer or tool' 'Select one app or tool, or press Esc to quit.' "${menu[@]}") || return 0
     find_tool "$choice" || continue
     case "$tool" in
+      adguard-home)
+        options=(preview 'Preview AdGuard Home installation (no changes)'
+                 apply 'Review and install AdGuard Home with confirmation') ;;
       docker-vm|haos-vm)
         options=(preview 'VM wizard: preview only (recommended first)'
                  apply 'VM wizard: review and create with confirmation') ;;
@@ -243,8 +296,8 @@ interactive_catalogue() {
     if [[ $action == preview || $action == apply ]]; then
       local mode=--dry-run
       [[ $action != apply ]] || mode=--apply
-      if [[ $tool == docker-vm || $tool == haos-vm ]]; then
-        vm_wizard "$mode" || status=$?
+      if [[ $tool == adguard-home || $tool == docker-vm || $tool == haos-vm ]]; then
+        guest_wizard "$mode" || status=$?
         if (( status != 0 )); then
           if (( status != 10 )); then pause_menu; fi
           continue

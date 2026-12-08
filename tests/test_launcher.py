@@ -122,6 +122,63 @@ esac
         for command in ("qm", "pct", "virt-customize", "qemu-img"):
             self.mock_program(command, 'touch "$TMPDIR/mutation"; exit 99\n')
 
+    def fake_adguard_host(self, template=True, catalogue=True):
+        self.fake_vm_host()
+        pvesh = self.stage / "pvesh"
+        original = pvesh.read_text()
+        original = original.replace('/nodes/test-node/storage)\n', r'''/nodes/test-node/storage)
+    if [[ ${4:-} == vztmpl ]]; then
+      echo '[{"storage":"local","active":1,"enabled":1}]'; exit 0
+    fi
+''')
+        original = original.replace('/nodes/test-node/network)', r'''/nodes/test-node/storage/local/content)
+    if [[ ${TEMPLATE_INSTALLED:-} == 1 ]]; then
+      echo '[{"volid":"local:vztmpl/debian-13-standard_13.1-1_amd64.tar.zst"},{"volid":"local:vztmpl/ubuntu-24-standard_24.01_amd64.tar.zst"}]'
+    else echo '[]'; fi ;;
+  /nodes/test-node/network)''')
+        pvesh.write_text(original)
+        if template:
+            self.env["TEMPLATE_INSTALLED"] = "1"
+        self.mock_program("id", "echo 0\n")
+        self.mock_program("pveam", (
+            '[[ $* == "available --section system" ]] || { touch "$TMPDIR/mutation"; exit 99; }\n'
+            + ('echo "system debian-13-standard_13.1-1_amd64.tar.zst"\n' if catalogue else 'echo empty\n')
+        ))
+
+    def test_adguard_preview_selects_installed_template(self):
+        self.fake_adguard_host()
+        valid = "local:debian-13-standard_13.1-1_amd64.tar.zst"
+        result = self.interactive(["adguard-home", "preview", "DEFAULT", "DEFAULT",
+                                   "DEFAULT", "DEFAULT", "DEFAULT", "local-lvm",
+                                   "vmbr0", "DEFAULT", valid, "ESC"])
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("pct create 801 local:vztmpl/debian-13-standard_13.1-1_amd64.tar.zst", result.stdout)
+        self.assertIn("--cores 2 --memory 1024 --rootfs local-lvm:8", result.stdout)
+        self.assertNotIn("pveam download", result.stdout)
+        self.assertNotIn("ubuntu", (self.stage / "dialog-log").read_text())
+        self.assertFalse((self.stage / "mutation").exists())
+
+    def test_adguard_template_download_and_create_require_confirmation(self):
+        self.fake_adguard_host(template=False)
+        result = self.interactive(["adguard-home", "apply", "825", "test-adguard",
+                                   "3", "2048", "12", "local-lvm", "vmbr20", "20",
+                                   "local", "debian-13-standard_13.1-1_amd64.tar.zst", "ESC"],
+                                  input_text="not-confirmed\n\n")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("pveam download local debian-13-standard_13.1-1_amd64.tar.zst", result.stdout)
+        self.assertIn("--cores 3 --memory 2048 --rootfs local-lvm:12", result.stdout)
+        self.assertIn("Type CREATE 825", result.stdout)
+        self.assertFalse((self.stage / "mutation").exists())
+
+    def test_adguard_no_template_gives_a_specific_next_step(self):
+        self.fake_adguard_host(template=False, catalogue=False)
+        result = self.interactive(["adguard-home", "preview", "DEFAULT", "DEFAULT",
+                                   "DEFAULT", "DEFAULT", "DEFAULT", "local-lvm",
+                                   "vmbr0", "DEFAULT", "ESC"])
+        self.assertIn("local > CT Templates > Templates", result.stdout)
+        self.assertNotIn("pct create", result.stdout)
+        self.assertFalse((self.stage / "mutation").exists())
+
     def test_bash_c_opens_keyboard_menu_and_previews_recommended_vm(self):
         self.fake_vm_host()
         result = self.interactive(["haos-vm", "preview", "DEFAULT", "DEFAULT",
