@@ -2,7 +2,7 @@
 
 Standalone scripts for Proxmox VE 9. The published [v0.1.0-beta.3 test release](https://github.com/Nattkryper/ProxmoxScripts/releases/tag/v0.1.0-beta.3). **Not live-validated. Start on a disposable test node.** Calibre-Web-Automated runs inside a Docker VM, not on the Proxmox host.
 
-Each entry below is one readable Bash file. No Git clone, bootstrap or additional project script is required. The commands point to the published beta tag, not the moving default branch. To review first, open the source link and download just that file. Then run it with `bash FILE --help`. The copyable commands start with discovery, help or a non-mutating preview.
+Each entry below is one readable Bash file. No Git clone, bootstrap or additional project script is required. The commands pin the published beta tag or a reviewed fix commit. To review first, open the source link and download just that file. Then run it with `bash FILE --help`. The copyable commands start with discovery, help or a non-mutating preview.
 
 | Script | Source | Instructions |
 |---|---|---|
@@ -61,37 +61,37 @@ s=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.
 ### AdGuard Home
 
 ```bash
-s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/standalone/adguard-home.sh") && [ -n "$s" ] && bash -c "$s" -- --list
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/d454f5f3d392e3e71b5358e92aaf79848f777b71/standalone/adguard-home.sh") && [ -n "$s" ] && bash -c "$s" -- --list
 ```
 
 ### Mosquitto
 
 ```bash
-s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/lxc/mosquitto.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/d454f5f3d392e3e71b5358e92aaf79848f777b71/lxc/mosquitto.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
 ```
 
 ### Zigbee2MQTT
 
 ```bash
-s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/lxc/zigbee2mqtt.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/d454f5f3d392e3e71b5358e92aaf79848f777b71/lxc/zigbee2mqtt.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
 ```
 
 ### Vaultwarden
 
 ```bash
-s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/lxc/vaultwarden.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/d454f5f3d392e3e71b5358e92aaf79848f777b71/lxc/vaultwarden.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
 ```
 
 ### Jellyfin
 
 ```bash
-s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/lxc/jellyfin.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/d454f5f3d392e3e71b5358e92aaf79848f777b71/lxc/jellyfin.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
 ```
 
 ### Nginx Proxy Manager
 
 ```bash
-s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/refs/tags/v0.1.0-beta.3/lxc/nginx-proxy-manager.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
+s=$(curl -q -fsS --proto "=https" "https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/d454f5f3d392e3e71b5358e92aaf79848f777b71/lxc/nginx-proxy-manager.sh") && [ -n "$s" ] && bash -c "$s" -- --dry-run
 ```
 
 ### Docker VM

@@ -5,16 +5,16 @@ set -euo pipefail
 readonly RELEASE=v0.1.0-beta.3
 readonly RAW=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts
 readonly BASE="$RAW/refs/tags/$RELEASE"
-# The AdGuard status/confirmation fix is pinned to a PR commit. Other tools still use the beta.
-readonly ADGUARD_REV=122ee0a551fc480667b8a1aa58a41bcb141b6e94
+# LXC timezone fixes are pinned to a PR commit. Other tools still use the beta.
+readonly LXC_REV=d454f5f3d392e3e71b5358e92aaf79848f777b71
 # ID | label | repository path | action for blank interactive input | SHA-256
 readonly -a TOOLS=(
-  'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|d618442216cdfcd8a4e8305ff4bc5c27ddc5338c26920a857b3706822061e59a'
-  'mosquitto|Mosquitto LXC|lxc/mosquitto.sh|--dry-run|8f93192090a22dfeb1fc88b571c265c8dd74f090c7468bedfb02880b756269f9'
-  'zigbee2mqtt|Zigbee2MQTT LXC|lxc/zigbee2mqtt.sh|--dry-run|98dca350878ee006685fd6dbc528e896a4bee5809f1ec7831523d6e67583a234'
-  'vaultwarden|Vaultwarden LXC|lxc/vaultwarden.sh|--dry-run|c3f0020abfe6d9926362331d72a625201b530c7e32ee7ee871fb9914dacef572'
-  'jellyfin|Jellyfin LXC|lxc/jellyfin.sh|--dry-run|a1a8d1ade53c68da72025d3920fb28935acbb5e6e64ba1fe5515f0a50724072e'
-  'nginx-proxy-manager|Nginx Proxy Manager LXC|lxc/nginx-proxy-manager.sh|--dry-run|13c77edb8c304b16ca07da588a6ed531c81bf4ac95aaae6c9f8cf6927f66f845'
+  'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|95b5d43874b75da816dc83744aa36fbc24e971fff4af368eadd4fa746032cae0'
+  'mosquitto|Mosquitto LXC|lxc/mosquitto.sh|--dry-run|a711bfc57a9eff4b4ac8d371583529b5645561a479dfd273a7cd7db6fd474a01'
+  'zigbee2mqtt|Zigbee2MQTT LXC|lxc/zigbee2mqtt.sh|--dry-run|f4af7ed917f4ec55c53f011492df668d6ef5c5b187eebc1ffe96c5cbec8e9060'
+  'vaultwarden|Vaultwarden LXC|lxc/vaultwarden.sh|--dry-run|11735cf0d61f4373bb585e6b0ad7ad7dd393ae4bd312a8484bf6e07a57f43ddd'
+  'jellyfin|Jellyfin LXC|lxc/jellyfin.sh|--dry-run|5d2d3dfc0b09ee036d5959231fc16641c022ee631dec3adfe6465b47adfd38c1'
+  'nginx-proxy-manager|Nginx Proxy Manager LXC|lxc/nginx-proxy-manager.sh|--dry-run|bb0c9094992b9276ab7c653e231a262316c25612f5e5af1719afec1c401339a1'
   'docker-vm|Docker VM|standalone/docker-vm.sh|--help|fe3c363cc8acd2ccd5739b1426cefec593567845f37c2b1ef9d2c1275f330f29'
   'haos-vm|Home Assistant OS VM|standalone/haos-vm.sh|--help|40ac59d19c9bf7c61c98ac44c74b3a750c11af43b52a1571a815392bd0ed7ff8'
   'calibre-web-automated|Calibre-Web-Automated (run inside the Docker VM)|vm/calibre-web-automated.sh|--help|bd99595b1c0a399c05537a9ba8609a40236cf5b22e2068812aea755dee321bd2'
@@ -51,7 +51,7 @@ find_tool() {
 
 prepare_tool() {
   local source_base=$BASE
-  if [[ $tool == adguard-home ]]; then source_base="$RAW/$ADGUARD_REV"; fi
+  if [[ $tool == adguard-home || $relative == lxc/* ]]; then source_base="$RAW/$LXC_REV"; fi
   if (( use_checkout )); then
     script="$ROOT/$relative"
     [[ -f $script ]] && return 0

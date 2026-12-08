@@ -44,8 +44,12 @@ esac
 while [[ $1 != --output ]]; do shift; done
 base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts
 case "$3" in
-  "$base/122ee0a551fc480667b8a1aa58a41bcb141b6e94/standalone/adguard-home.sh") path=standalone/adguard-home.sh ;;
-  "$base/refs/tags/v0.1.0-beta.3/"*) path=${3#"$base/refs/tags/v0.1.0-beta.3/"} ;;
+  "$base/d454f5f3d392e3e71b5358e92aaf79848f777b71/"*)
+    path=${3#"$base/d454f5f3d392e3e71b5358e92aaf79848f777b71/"}
+    [[ $path == standalone/adguard-home.sh || $path == lxc/* ]] ;;
+  "$base/refs/tags/v0.1.0-beta.3/"*)
+    path=${3#"$base/refs/tags/v0.1.0-beta.3/"}
+    [[ $path != standalone/adguard-home.sh && $path != lxc/* ]] ;;
   *) exit 99 ;;
 esac
 if [[ ${BAD_DOWNLOAD:-} == partial ]]; then echo partial >"$2"; exit 22; fi
@@ -131,7 +135,7 @@ if [[ $answer == DEFAULT ]]; then answer="$last"; fi
 printf '%s' "$answer" >&2
 ''')
         launch = 'bash proxmoxscripts.sh --local' if use_checkout else (
-            """s=$(curl -qfsS --proto '=https' --tlsv1.2 "$LAUNCHER_URL") && [ -n "$s" ] && bash -c "$s" """
+            """s=$(curl -qfsS "$LAUNCHER_URL") && bash -c "$s" """
         )
         result = subprocess.run(["script", "-qec", launch, "/dev/null"], cwd=self.stage,
                                 input=input_text, env=self.env, capture_output=True,
@@ -238,6 +242,10 @@ fi
 printf '%s\n' "$*" >>"$TMPDIR/pct-calls"
 if [[ $1 == create ]]; then
   [[ -e $TMPDIR/template-downloaded ]]
+  if [[ ${*: -2} != "--timezone UTC" ]]; then
+    printf '400 Parameter verification failed. timezone: invalid format - invalid time zone %s\n' "${!#}" >&2
+    exit 1
+  fi
 fi
 if [[ $1 == exec && ${*:3} == '-- ip -o -4 address show dev eth0 scope global' ]]; then
   echo "2: eth0 inet 192.0.2.8/24 scope global eth0"
@@ -262,6 +270,7 @@ fi
         self.assertTrue(commands[0].startswith("create 100 "))
         self.assertIn("--hostname test-adguard --cores 3 --memory 2048 --rootfs local-lvm:12", commands[0])
         self.assertIn("bridge=vmbr20,ip=dhcp,ip6=manual,tag=20", commands[0])
+        self.assertTrue(commands[0].endswith("--timezone UTC"))
         dialogs = (self.stage / "dialog-log").read_text()
         self.assertEqual(dialogs.count("<CT ID>"), 1)
         self.assertIn("Enter a whole number from 100 to 999999999", dialogs)
