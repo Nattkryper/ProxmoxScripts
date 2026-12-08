@@ -37,16 +37,18 @@ press **Enter**. Choose **Continue to install** to reuse those settings, or
 **Return to catalogue** to finish after preview. You can also choose **Review and install
 AdGuard Home** from the first menu.
 
-Template download and CT creation require typing the exact `CREATE ID` shown
-in the terminal. A blank or incorrect response cancels the installation. A
-successful run reports the guest ID, service status and setup URL when an
-address is available. The wizard uses DHCP and leaves the node’s DNS settings
-in place.
+For guided AdGuard, Docker, and Home Assistant creation, enter just the number
+in **CT ID to create** or **VM ID to create**. The box starts with the reviewed
+ID. If you enter a different available ID, the wizard shows the updated plan
+with your other settings intact. Choose **Create** in the final box to proceed.
+**Cancel** is the default. Escape also cancels.
 
-The new menu requires Whiptail. Preview first on a disposable Proxmox VE 9 node.
-The creation mode still shows the exact plan and asks you to type `CREATE ID`.
-An advanced option preserves the standalone arguments. Calibre-Web-Automated runs
-inside the Docker VM, not on the Proxmox node.
+A successful AdGuard run reports the guest ID, service status and setup URL
+when an address is available. The wizard uses DHCP and leaves the node’s DNS
+settings in place. Test the guided flow on a disposable Proxmox VE 9 node.
+
+The standalone commands and the catalogue's **Advanced** option still require
+typing `CREATE ID`. Calibre-Web-Automated runs inside the Docker VM.
 
 The existing beta tag remains unchanged. Its older catalogue launcher is:
 

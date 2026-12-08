@@ -6,10 +6,10 @@ readonly RELEASE=v0.1.0-beta.3
 readonly RAW=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts
 readonly BASE="$RAW/refs/tags/$RELEASE"
 # The AdGuard status/confirmation fix is pinned to a PR commit. Other tools still use the beta.
-readonly ADGUARD_REV=c6704142ff7240c118bb9264cedc447f68fa5ddb
+readonly ADGUARD_REV=122ee0a551fc480667b8a1aa58a41bcb141b6e94
 # ID | label | repository path | action for blank interactive input | SHA-256
 readonly -a TOOLS=(
-  'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|ba62d5ade3bea365224df07bd5fd47f90d376d5e68f64fb00db66dc462ab1f3c'
+  'adguard-home|AdGuard Home LXC|standalone/adguard-home.sh|--list|d618442216cdfcd8a4e8305ff4bc5c27ddc5338c26920a857b3706822061e59a'
   'mosquitto|Mosquitto LXC|lxc/mosquitto.sh|--dry-run|8f93192090a22dfeb1fc88b571c265c8dd74f090c7468bedfb02880b756269f9'
   'zigbee2mqtt|Zigbee2MQTT LXC|lxc/zigbee2mqtt.sh|--dry-run|98dca350878ee006685fd6dbc528e896a4bee5809f1ec7831523d6e67583a234'
   'vaultwarden|Vaultwarden LXC|lxc/vaultwarden.sh|--dry-run|c3f0020abfe6d9926362331d72a625201b530c7e32ee7ee871fb9914dacef572'
@@ -123,6 +123,19 @@ pve_get() {
   pvesh get "$endpoint" "$@" --output-format json
 }
 
+available_guest_id() {
+  local title=$1 recommended=$2 candidate
+  while true; do
+    candidate=$(number_box "$title" "$recommended" 100 999999999) || return 10
+    if pve_get /cluster/nextid --vmid "$candidate" 2>/dev/null |
+       jq -e --arg id "$candidate" 'tostring == $id' >/dev/null; then
+      printf '%s\n' "$candidate"
+      return
+    fi
+    dialog --msgbox "ID $candidate could not be confirmed available. Choose another ID." 8 65 || return 10
+  done
+}
+
 adguard_template() {
   local sid data volumes selected file
   local -a repositories=() installed=() downloads=()
@@ -167,7 +180,7 @@ adguard_template() {
 }
 
 guest_wizard() {
-  local mode=$1 node id_hint data row description vmid name storage bridge cores memory disk vlan key
+  local node id_hint data row description vmid name storage bridge cores memory disk vlan key
   local default_name=home-assistant guest=VM content=images margin=1
   local memory_default=4096 disk_default=32 cores_min=2 cores_max=64 memory_min=2048 disk_min=32
   if [[ $tool == adguard-home ]]; then
@@ -192,7 +205,7 @@ guest_wizard() {
     printf 'Could not find an available VM ID.\n' >&2; return 1;
   }
   [[ $tool != docker-vm ]] || default_name=docker
-  vmid=$(number_box "$guest ID" "$id_hint" 100 999999999) || return 10
+  vmid=$(available_guest_id "$guest ID" "$id_hint") || return 10
   while true; do
     name=$(input_box "$guest name" 'Use letters, numbers and hyphens. Start with a letter.' "$default_name") || return 10
     [[ $name =~ ^[A-Za-z][A-Za-z0-9-]{0,30}$ ]] && break
@@ -230,7 +243,7 @@ guest_wizard() {
     dialog --msgbox 'Enter a VLAN tag from 1 to 4094, or leave it empty.' 8 65 || return 10
   done
 
-  args=("$mode" --id "$vmid" --name "$name" --cores "$cores" --memory "$memory"
+  args=(--dry-run --id "$vmid" --name "$name" --cores "$cores" --memory "$memory"
         --disk "$disk" --storage "$storage" --bridge "$bridge")
   if [[ -n $vlan ]]; then args+=(--vlan "$vlan"); fi
   if [[ $tool == adguard-home ]]; then
@@ -271,22 +284,64 @@ pause_menu() {
   IFS= read -r _ || return 0
 }
 
-continue_adguard_install() {
-  local plan="$stage/adguard-preview.txt"
+show_guest_plan() {
+  local plan="$stage/guest-preview.txt"
   if ! bash "$script" "${args[@]}" >"$plan"; then
     cat -- "$plan"
     return 1
   fi
-  dialog --title 'AdGuard Home installation plan (Tab to OK, then Enter)' --scrolltext --textbox "$plan" 22 78 || return 10
-  dialog --title 'AdGuard Home preview complete' --defaultno \
-    --yes-button 'Continue to install' --no-button 'Return to catalogue' --yesno \
-    'No template was downloaded and no container was created. Continue with these exact settings to review the plan and type CREATE ID?' \
-    12 76 || return 10
+  dialog --title "$1 (Tab to OK, then Enter)" --scrolltext --textbox "$plan" 22 78 || return 10
+}
+
+cancel_guest_install() {
+  printf 'Installation cancelled. No guest was created.\n'
+}
+
+run_guided_guest() {
+  local action=$1 reviewed_id=${args[2]} vmid status=0 guest=VM
+  if [[ $tool == adguard-home ]]; then guest=CT; fi
+  if [[ $action == preview && $guest == VM ]]; then
+    bash "$script" "${args[@]}"
+    return
+  fi
+
+  show_guest_plan "$guest $reviewed_id installation plan" || return "$?"
+  if [[ $action == preview ]]; then
+    dialog --title 'AdGuard Home preview complete' --defaultno \
+      --yes-button 'Continue to install' --no-button 'Return to catalogue' --yesno \
+      'No template was downloaded and no container was created. Continue to choose the ID for installation?' \
+      12 76 || return 10
+  fi
+
+  if ! vmid=$(available_guest_id "$guest ID to create" "$reviewed_id"); then
+    cancel_guest_install
+    return
+  fi
+
+  if [[ $vmid != "$reviewed_id" ]]; then
+    args[2]=$vmid
+    show_guest_plan "Updated plan for $guest $vmid" || status=$?
+    case $status in
+      0) ;;
+      10) cancel_guest_install; return ;;
+      *) return "$status" ;;
+    esac
+  fi
+
+  if ! dialog --title "Confirm $guest $vmid" --defaultno \
+      --yes-button 'Create' --no-button 'Cancel' --yesno \
+      "Create $guest $vmid with the reviewed settings? This can download artifacts and write to Proxmox." 10 76; then
+    cancel_guest_install
+    return
+  fi
+
   args[0]=--apply
+  # Only the affirmative dialog above can answer the standalone installer's guard.
+  bash "$script" "${args[@]}" <<<"CREATE $vmid"
 }
 
 interactive_catalogue() {
-  local entry key name choice action status
+  local entry key name choice action status guided
   local -a menu=() options=() args=()
   command -v whiptail >/dev/null || {
     printf 'The interactive catalogue requires whiptail. Install it explicitly or use --tool ID.\n' >&2; return 1;
@@ -311,12 +366,13 @@ interactive_catalogue() {
       *) options=(default "Run the safe default ($default)") ;;
     esac
     action=$(pick_one "$label" 'Choose how to run it.' "${options[@]}" manual 'Advanced: enter script arguments') || continue
-    args=() status=0
+    args=() status=0 guided=0
     if [[ $action == preview || $action == apply ]]; then
       local mode=--dry-run
       [[ $action != apply ]] || mode=--apply
       if [[ $tool == adguard-home || $tool == docker-vm || $tool == haos-vm ]]; then
-        guest_wizard "$mode" || status=$?
+        guided=1
+        guest_wizard || status=$?
         if (( status != 0 )); then
           if (( status != 10 )); then pause_menu; fi
           continue
@@ -334,14 +390,12 @@ interactive_catalogue() {
         continue
       fi
     fi
-    if [[ $tool == adguard-home && $action == preview ]]; then
-      continue_adguard_install || status=$?
-      if (( status != 0 )); then
-        if (( status != 10 )); then pause_menu; fi
-        continue
-      fi
+    if (( guided )); then
+      run_guided_guest "$action" || status=$?
+      if (( status == 10 )); then continue; fi
+    else
+      bash "$script" "${args[@]}" || status=$?
     fi
-    bash "$script" "${args[@]}" || status=$?
     (( status == 0 )) || printf 'Tool exited with status %s.\n' "$status" >&2
     pause_menu
   done
