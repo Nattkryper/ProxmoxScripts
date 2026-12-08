@@ -14,7 +14,7 @@ Usage: bash adguard-home.sh --id ID --name NAME --storage STORAGE --bridge BRIDG
 Options:
   --list                     List available IDs, storage and bridges
   --cores N --memory MIB --disk GIB       Defaults are 2 / 1024 / 8
-  --ip dhcp|ADDRESS/PREFIX --gateway IP --vlan TAG --timezone ZONE
+  --ip dhcp|ADDRESS/PREFIX --gateway IP --vlan TAG --timezone ZONE (default: UTC)
   --download-template        Permit the previewed pveam download if missing locally
   --dry-run                  Default. Print the plan without downloads or writes
   --apply                    Type CREATE ID to authorize the reviewed plan
@@ -136,7 +136,7 @@ setup_address() {
 }
 
 vmid='' hostname_arg='' storage='' bridge='' template='' gateway='' vlan=''
-cores=2 memory=1024 disk=8 ip=dhcp zone=Etc/UTC apply=0 download=0 list=0
+cores=2 memory=1024 disk=8 ip=dhcp zone=UTC apply=0 download=0 list=0
 mode=''
 while (( $# )); do
   case $1 in
@@ -177,8 +177,15 @@ if ! number "$vmid" 100 999999999 || ! number "$cores" 1 128 ||
   fail 'Invalid ID, core count, memory or disk size.'
 fi
 for label in "$hostname_arg" "$storage" "$bridge"; do name_ok "$label" || fail 'Invalid name, storage or bridge.'; done
-[[ $zone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f /usr/share/zoneinfo/$zone ]] ||
-  fail 'Invalid timezone.'
+# PVE accepts UTC, the special value host, or an exact zone.tab entry.
+if [[ $zone == Etc/UTC ]]; then zone=UTC; fi
+if [[ $zone != UTC && $zone != host ]]; then
+  need awk
+  if [[ ! $zone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] ||
+     ! awk -F '\t' -v zone="$zone" '$0 !~ /^#/ && $3 == zone { found=1 } END { exit !found }' /usr/share/zoneinfo/zone.tab; then
+    fail 'Invalid Proxmox timezone. Use UTC, host, or a zone listed in /usr/share/zoneinfo/zone.tab.'
+  fi
+fi
 validate_network
 template_storage=${template%%:*}
 template_file=${template#*:}
