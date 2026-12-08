@@ -221,7 +221,9 @@ fi
 
 need id pct curl sha256sum tar mktemp rm
 [[ $(id -u) == 0 ]] || fail 'Apply requires root.'
-printf 'Type CREATE %s to proceed, or press Enter to cancel: ' "$vmid"
+if [[ -t 0 ]]; then
+  printf 'Type CREATE %s to proceed, or press Enter to cancel: ' "$vmid"
+fi
 if ! IFS= read -r answer || [[ $answer != "CREATE $vmid" ]]; then
   printf '\nInstallation cancelled. No template downloaded or container created.\n'
   exit 0
