@@ -32,7 +32,7 @@ _PREFLIGHT_FUNC_LOADED=1
 # Design:
 #   - All checks run and results are collected (no exit on first failure)
 #   - Clear, actionable error messages with suggested fixes
-#   - Reports "aborted" status to telemetry (not "failed")
+
 #   - Uses existing exit codes for consistency with error_handler/api.func
 #
 # ==============================================================================
@@ -238,7 +238,7 @@ preflight_network_bridge() {
 # - Tries multiple hosts to avoid false positives
 # ------------------------------------------------------------------------------
 preflight_dns_resolution() {
-  local test_hosts=("download.proxmox.com" "raw.githubusercontent.com" "community-scripts.org")
+  local test_hosts=("download.proxmox.com")
   local resolved=0
 
   for host in "${test_hosts[@]}"; do
@@ -272,7 +272,7 @@ preflight_dns_resolution() {
 #
 # - Checks if Proxmox enterprise repos are enabled without a valid subscription
 # - Scans /etc/apt/sources.list.d/ for enterprise.proxmox.com entries
-# - Tests HTTP access to detect 401 Unauthorized
+# - Avoids sending a separate subscription probe
 # - Warning only (not a blocker — packages come from no-subscription repo)
 # ------------------------------------------------------------------------------
 preflight_repo_access() {
@@ -284,22 +284,7 @@ preflight_repo_access() {
     return 0
   fi
 
-  # Enterprise repo found — test if subscription is valid
-  local http_code
-  http_code=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "https://enterprise.proxmox.com/debian/pve/dists/" 2>/dev/null) || http_code="000"
-
-  if [[ "$http_code" == "401" || "$http_code" == "403" ]]; then
-    preflight_warn "Enterprise repo enabled without valid subscription (HTTP ${http_code})"
-    echo -e "    ${TAB}${INFO} apt-get update will show '401 Unauthorized' errors"
-    echo -e "    ${TAB}${INFO} Disable in ${GN}/etc/apt/sources.list.d/${CL} or add a subscription key"
-    return 0
-  fi
-
-  if [[ "$http_code" =~ ^2[0-9]{2}$ ]]; then
-    preflight_pass "Enterprise repository accessible (subscription valid)"
-  else
-    preflight_warn "Enterprise repo check inconclusive (HTTP ${http_code})"
-  fi
+  preflight_warn "Enterprise repository configured. Check subscription access locally."
   return 0
 }
 
@@ -401,12 +386,6 @@ preflight_container_id() {
 # - Warns but does not fail (local templates may be available)
 # ------------------------------------------------------------------------------
 preflight_template_connectivity() {
-  # ARM64 uses custom template sources (GitHub/jenkins), not the pveam catalog
-  if [[ "$(_cs_host_arch)" == "arm64" ]]; then
-    preflight_pass "Template connectivity check skipped (ARM64 uses custom template source)"
-    return 0
-  fi
-
   local http_code
   http_code=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://download.proxmox.com/images/system/" 2>/dev/null) || http_code="000"
 
@@ -441,12 +420,6 @@ preflight_template_connectivity() {
 # - Fails if no matching template can be found anywhere
 # ------------------------------------------------------------------------------
 preflight_template_available() {
-  # ARM64 uses custom template sources (GitHub/jenkins), not the pveam catalog
-  if [[ "$(_cs_host_arch)" == "arm64" ]]; then
-    preflight_pass "Template check skipped (ARM64 uses custom template source)"
-    return 0
-  fi
-
   local os="${var_os:-}"
   local version="${var_version:-}"
 
@@ -507,11 +480,11 @@ preflight_template_available() {
 #
 # - Executes all preflight checks and collects results
 # - Displays a summary with pass/fail/warn counts
-# - On failure: reports to telemetry with "aborted" status and exits cleanly
+
 # - On success: brief pause (2s) then returns (caller shows next screen)
 # - Called from install_script() after header_info()
 # ------------------------------------------------------------------------------
-run_preflight() {
+run_preflight_full() {
   # Reset counters
   PREFLIGHT_PASSED=0
   PREFLIGHT_FAILED=0
@@ -563,8 +536,6 @@ run_preflight() {
     echo -e "${INFO} Please resolve the above issues before creating a container."
     echo -e "${INFO} Documentation: ${BL}${COMMUNITY_SCRIPTS_WEBSITE_URL:-https://community-scripts.org}/docs${CL}"
 
-    # Report to telemetry (if consent was given)
-    post_preflight_to_api
 
     exit "$PREFLIGHT_EXIT_CODE"
   fi

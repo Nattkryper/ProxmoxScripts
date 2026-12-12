@@ -6,59 +6,8 @@
 [[ -n "${_VM_CORE_DISPATCHED:-}" ]] && return
 _VM_CORE_DISPATCHED=1
 
-# Repeated per file rather than shared: there is nowhere to put a shared copy
-# that does not itself need downloading first. See core/build.func.
-_CS_CURL_RETRY=(--retry 3 --retry-delay 1 --retry-connrefused --connect-timeout 10)
-
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
-
-if command -v pveversion &>/dev/null; then
-  :
-elif command -v incus &>/dev/null && incus info &>/dev/null 2>&1; then
-  # Honour the dispatcher's resolver and a local checkout before reaching for
-  # the network, so a fork or branch of core is picked up here too.
-  if declare -f _cs_source_func >/dev/null 2>&1; then
-    _cs_source_func "incus/vm-core.func"
-  elif [[ -n "${COMMUNITY_SCRIPTS_CORE_DIR:-}" && -f "${COMMUNITY_SCRIPTS_CORE_DIR}/incus/vm-core.func" ]]; then
-    # shellcheck disable=SC1090
-    source "${COMMUNITY_SCRIPTS_CORE_DIR}/incus/vm-core.func"
-  else
-    _vm_core_base="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-    # shellcheck disable=SC1090
-    source <(curl -fsSL "${_CS_CURL_RETRY[@]}" "${_vm_core_base}/incus/vm-core.func" 2>/dev/null ||
-      wget -qO- "${_vm_core_base}/incus/vm-core.func")
-  fi
-  return 0
-fi
-
-set -euo pipefail
-
-# Value checks shared with the Incus VM path; the formatting below stays
-# Proxmox-specific (",mtu=" / ",tag=" are pve-net syntax).
-if declare -f _cs_source_func >/dev/null 2>&1; then
-  _cs_source_func "host/validate.func"
-elif [[ -n "${COMMUNITY_SCRIPTS_CORE_DIR:-}" && -f "${COMMUNITY_SCRIPTS_CORE_DIR}/host/validate.func" ]]; then
-  # shellcheck disable=SC1090
-  source "${COMMUNITY_SCRIPTS_CORE_DIR}/host/validate.func"
-else
-  _vm_validate_base="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-  # shellcheck disable=SC1090
-  source <(curl -fsSL "${_CS_CURL_RETRY[@]}" "${_vm_validate_base}/host/validate.func" 2>/dev/null ||
-    wget -qO- "${_vm_validate_base}/host/validate.func")
-fi
-
-# Helpers that do not touch qm, shared with incus/vm-core.func.
-if declare -f _cs_source_func >/dev/null 2>&1; then
-  _cs_source_func "vm/common.func"
-elif [[ -n "${COMMUNITY_SCRIPTS_CORE_DIR:-}" && -f "${COMMUNITY_SCRIPTS_CORE_DIR}/vm/common.func" ]]; then
-  # shellcheck disable=SC1091
-  source "${COMMUNITY_SCRIPTS_CORE_DIR}/vm/common.func"
-else
-  _vm_common_base="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-  # shellcheck disable=SC1090
-  source <(curl -fsSL "${_CS_CURL_RETRY[@]}" "${_vm_common_base}/vm/common.func" 2>/dev/null ||
-    wget -qO- "${_vm_common_base}/vm/common.func")
-fi
+_cs_source_func host/validate.func
+_cs_source_func vm/common.func
 
 SPINNER_PID=""
 SPINNER_ACTIVE=0
@@ -72,16 +21,9 @@ SPINNER_MSG=""
 _CORE_FUNC_LOADED=1
 
 BUILD_LOG="${BUILD_LOG:-/tmp/cs-vm-$$.log}"
-TELEMETRY_TYPE="vm"
 export BUILD_LOG
 
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
-
-load_api_functions() {
-  if ! declare -f post_to_api_vm >/dev/null 2>&1; then
-    source /dev/stdin <<<$(curl -fsSL "${_CS_CURL_RETRY[@]}" "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/api/api.func")
-  fi
-}
+load_api_functions() { _cs_source_func api/api.func; }
 
 # Only the groups that set variables. The six names that used to follow
 # shell_check were left behind when their definitions moved out of this
@@ -113,37 +55,8 @@ _cs_clear() {
 # Returns non-zero when the helpers are unavailable. A swallowed failure here
 # once let the script run on and die on "setup_cloud_init: command not found".
 load_cloud_init_functions() {
-  declare -f setup_cloud_init >/dev/null 2>&1 && return 0
-
-  local rel="vm/cloud-init.func" url
-  local base="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-
-  if [[ -n "${COMMUNITY_SCRIPTS_CORE_DIR:-}" && -f "${COMMUNITY_SCRIPTS_CORE_DIR}/${rel}" ]]; then
-    # shellcheck disable=SC1090
-    source "${COMMUNITY_SCRIPTS_CORE_DIR}/${rel}"
-    declare -f setup_cloud_init >/dev/null 2>&1 && return 0
-  fi
-
-  if declare -f _cs_source_func >/dev/null 2>&1; then
-    _cs_source_func "$rel" 2>/dev/null || true
-    declare -f setup_cloud_init >/dev/null 2>&1 && return 0
-  fi
-
-  local -a urls=("${base}/${rel}")
-  # raw.githubusercontent has been seen answering 400 for .../main/<path> while
-  # serving the identical blob under .../refs/heads/main/<path>. One helper
-  # being unreachable should not cost a finished VM, so try the long ref form
-  # and a mirror before giving up.
-  [[ "$base" == */main ]] && urls+=("${base%/main}/refs/heads/main/${rel}")
-  urls+=("https://cdn.jsdelivr.net/gh/community-scripts/core@main/${rel}")
-
-  for url in "${urls[@]}"; do
-    # shellcheck disable=SC1090
-    source <(curl -fsSL "${_CS_CURL_RETRY[@]}" "$url" 2>/dev/null) 2>/dev/null || true
-    declare -f setup_cloud_init >/dev/null 2>&1 && return 0
-  done
-
-  return 1
+  declare -f setup_cloud_init >/dev/null || _cs_source_func vm/cloud-init.func
+  declare -f setup_cloud_init >/dev/null
 }
 
 # Banner slugs to try, longest first. The generator keys on the first APP= line,
@@ -165,26 +78,10 @@ _cs_header_slugs() {
 # Function to download & save header files
 get_header() {
   local app_type=${APP_TYPE:-vm}
-  local core_base="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-  local slug cache
-
+  local slug file
   while read -r slug; do
-    [[ -z "$slug" ]] && continue
-    cache="/usr/local/community-scripts/headers/${app_type}/${slug}"
-    mkdir -p "$(dirname "$cache")"
-
-    if [ -s "$cache" ]; then
-      cat "$cache"
-      return 0
-    fi
-
-    # A banner the generator has not produced yet 404s here, which is expected
-    # and not worth printing at the user. header_info simply draws nothing.
-    if curl -fsSL "${core_base}/headers/${app_type}/${slug}" -o "$cache" 2>/dev/null && [ -s "$cache" ]; then
-      cat "$cache"
-      return 0
-    fi
-    rm -f "$cache"
+    file="$COMMUNITY_SCRIPTS_CORE_DIR/headers/$app_type/$slug"
+    if [[ -s $file ]]; then cat "$file"; return; fi
   done < <(_cs_header_slugs "${1:-$APP}")
 
   return 1
@@ -307,7 +204,6 @@ get_active_logfile() {
   echo "${BUILD_LOG:-/tmp/cs-vm-$$.log}"
 }
 
-# One log per run: msg_* and silent() write to it, telemetry reads the failing step from it.
 _vm_log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >>"$(get_active_logfile)" 2>/dev/null || true
 }
@@ -377,11 +273,9 @@ _vm_show_silent_failure() {
   unset _SILENT_FAILED_RC _SILENT_FAILED_CMD _SILENT_FAILED_LINE _SILENT_FAILED_LOG
 }
 
-# _vm_take_silent_failure <line> - 0 and the capture handed to telemetry when silent() failed on that line
 _vm_take_silent_failure() {
   if [[ -n "${_SILENT_FAILED_RC:-}" && "${_SILENT_FAILED_LINE:-}" == "$1" ]]; then
     _SILENT_FAILED_CMD_SEEN="$_SILENT_FAILED_CMD"
-    [[ -s "${_SILENT_FAILED_LOG:-}.errinfo" ]] && TELEMETRY_ERRINFO="${_SILENT_FAILED_LOG}.errinfo"
     _vm_show_silent_failure
     return 0
   fi
@@ -715,9 +609,6 @@ error_handler() {
   FAILED_COMMAND="$command" FAILED_LINE="$line_number" FAILED_FUNCTION="${FUNCNAME[1]:-}"
   export FAILED_COMMAND FAILED_LINE FAILED_FUNCTION
 
-  if declare -f post_update_to_api >/dev/null 2>&1; then
-    post_update_to_api "failed" "$exit_code"
-  fi
 
   local error_message="${RD}[ERROR]${CL} in line ${RD}$line_number${CL}: exit code ${RD}$exit_code${CL}: while executing command ${YW}$command${CL}"
   echo -e "\n$error_message\n"
@@ -803,23 +694,9 @@ cleanup() {
   fi
   # Only now and only on success: a protected VM cannot be destroyed, and a
   # failed run has to be able to remove what it started.
-  if [[ $exit_code -eq 0 && "${DELETE_PROTECTION:-no}" == "yes" && -n "${VMID:-}" ]] && qm status "$VMID" &>/dev/null; then
+  if [[ $exit_code -eq 0 && "${DELETE_PROTECTION:-no}" == "yes" && -n "${VMID:-}" && $VMID == "$_VM_CREATED_ID" ]] && qm status "$VMID" &>/dev/null; then
     qm set "$VMID" --protection 1 >/dev/null 2>&1 ||
       msg_warn "Could not switch on protection for VM ${VMID}"
-  fi
-  # The final status nobody sent yet; post_update_to_api drops it when the run never reached post_to_api_vm.
-  if [[ "${POST_UPDATE_DONE:-}" != "true" ]] && declare -f post_update_to_api >/dev/null 2>&1; then
-    if [[ $exit_code -ne 0 ]]; then
-      post_update_to_api "failed" "$exit_code"
-    elif [[ -n "${POST_TO_API_DONE:-}" ]]; then
-      if [[ -n "${VMID:-}" && -f "/etc/pve/qemu-server/${VMID}.conf" ]]; then
-        # Clean exit with the VM in place: a script that never said so itself.
-        post_update_to_api "done" "none"
-      else
-        # Clean exit, no VM: the user backed out of a dialog.
-        post_update_to_api "aborted" "0"
-      fi
-    fi
   fi
 }
 
@@ -836,7 +713,7 @@ check_root() {
 pve_check() {
   local pve_ver
   pve_ver="$(declare -f _pve_version >/dev/null 2>&1 && _pve_version || pveversion | awk -F'/' '{print $2}' | awk -F'-' '{print $1}')"
-  # Telemetry builds each payload in a subshell and would start pveversion again.
+
   PVEVERSION="${PVEVERSION:-$pve_ver}"
 
   if [[ "$pve_ver" =~ ^8\.([0-9]+) ]]; then
@@ -1012,7 +889,6 @@ vm_check_dialog_env() {
   if [[ ! -t 2 ]] && [[ ! -r /dev/tty ]]; then
     msg_error "No terminal is available for the settings wizard"
     msg_error "Run the script directly rather than piping it into a shell:"
-    msg_error "  bash -c \"\$(curl -fsSL <script-url>)\""
     exit 1
   fi
 
@@ -1948,53 +1824,7 @@ vm_prompt_start_vm() {
   echo -e "${GATEWAY}${BOLD}${DGN}Start VM when completed: ${BGN}${START_VM}${CL}"
 }
 
-# Downloads an image and proves it is the image. A bad mirror serves HTML with
-# status 200, so size decides rather than curl's exit code. Vendors also respin
-# images without updating the published checksum at the same byte count, so
-# --advisory-sha1 reports while --sha256/--sha1 stay fatal.
-#
-# --cache keeps the file for the next run and re-verifies it before reusing it.
-# Without a checksum passed in, one is looked up from the vendor's own listing.
-#
-# vm_fetch_image <url> <target> [--cache] [--verify-xz] [--min-bytes N]
-#                               [--exact-bytes N] [--sha256 H] [--sha1 H]
-#                               [--advisory-sha1 H] [--needs-bytes N]
-vm_image_checksum() {
-  local url="${1:?url}" name sums
-
-  name="${url%%\?*}"
-  name="${name##*/}"
-  case "$url" in
-  *cloud.debian.org/*) sums="${url%/*}/SHA512SUMS" ;;
-  *cloud-images.ubuntu.com/*) sums="${url%/*}/SHA256SUMS" ;;
-  *download.truenas.com/*) sums="${url}.sha256" ;;
-  *downloads.openwrt.org/*) sums="${url%/*}/sha256sums" ;;
-  *download.freebsd.org/*/VM-IMAGES/*) sums="${url%/*}/CHECKSUM.SHA256" ;;
-  *mirror.turnkeylinux.org/*) sums="${url}.hash" ;;
-  *) return 1 ;;
-  esac
-
-  _vm_checksum_from_sums "$sums" "$name"
-}
-
-_vm_image_ok() {
-  local file="$1" exact="$2" min="$3" sha_tool="$4" sha_want="$5" xz="$6" got
-
-  [[ -s "$file" ]] || return 1
-  got=$(stat -c%s "$file" 2>/dev/null || echo 0)
-  [[ -n "$exact" ]] && ((got != exact)) && return 1
-  ((min > 0 && got < min)) && return 1
-
-  if [[ -n "$sha_want" ]] && command -v "$sha_tool" >/dev/null 2>&1; then
-    [[ "$("$sha_tool" "$file" | awk '{print $1}')" == "$sha_want" ]] || return 1
-  fi
-
-  if [[ "$xz" == yes ]] && command -v xz >/dev/null 2>&1; then
-    xz -t "$file" &>/dev/null || return 1
-  fi
-
-  return 0
-}
+# Use the candidate lock for every download, including cached images.
 
 vm_image_cache_path() {
   local url="${1:?url}"
@@ -2003,165 +1833,40 @@ vm_image_cache_path() {
   mkdir -p "$dir" 2>/dev/null || true
   printf '%s/%s' "$dir" "${name##*/}"
 }
-
-# A cached image that no longer matches usually means the upstream was rebuilt,
-# not that anything is wrong. Offer the choice instead of silently re-downloading
-# several hundred MB. Unattended or without a terminal, take the new one. A
-# "Keep cached" answer is remembered in <file>.keep with the upstream checksum
-# it was given against, so the question returns only when the upstream changes.
-_vm_cache_choice() {
-  local file="$1" url="$2" local_size local_date remote_size remote_date head
-
-  [[ "${VM_UNATTENDED:-0}" == "1" ]] && return 0
-  [[ -t 0 ]] || return 0
-  command -v whiptail >/dev/null 2>&1 || return 0
-
-  local_size=$(stat -c%s "$file" 2>/dev/null || echo 0)
-  local_size=$(numfmt --to=iec "$local_size" 2>/dev/null || echo ?)
-  local_date=$(date -r "$file" '+%Y-%m-%d %H:%M' 2>/dev/null || echo ?)
-
-  # -L: the mirror answers 302 and only the final hop carries real headers.
-  head=$(curl -fsSIL --max-time 15 "$url" 2>/dev/null)
-  remote_size=$(grep -i '^content-length:' <<<"$head" | tail -1 | tr -dc '0-9')
-  [[ -n "$remote_size" ]] && remote_size=$(numfmt --to=iec "$remote_size" 2>/dev/null)
-  remote_date=$(grep -i '^last-modified:' <<<"$head" | tail -1 | cut -d' ' -f2- | tr -d '\r')
-
-  if vm_dialog yesno "Image Cache" \
-    "The cached image no longer matches what the mirror offers.\n\nThis normally means a newer build was published.\n\n  File:     $(basename "$file")\n  Cached:   ${local_size}, ${local_date}\n  Upstream: ${remote_size:-?}, ${remote_date:-unknown}\n\nDownload the new one? The cached copy is removed." \
-    18 74 --yes-button "Download" --no-button "Keep cached"; then
+vm_fetch_image() {
+  local url=$1 target=$2 digest part min=0 cache=no xz=no
+  shift 2
+  while (($#)); do
+    case "$1" in
+      --cache) cache=yes ;;
+      --verify-xz) xz=yes ;;
+      --min-bytes) min=${2:?}; shift ;;
+      *) return 2 ;;
+    esac
+    shift
+  done
+  digest=$(pxs_digest "$url") || return 115
+  if [[ $cache == yes && ( -e $target || -L $target ) ]]; then
+    if ! _vm_image_ok "$target" "$digest" "$min" "$xz"; then
+      msg_error "Cached image failed verification. Inspect or quarantine $target before retrying."
+      return 115
+    fi
+    msg_ok "Verified cached image $(basename "$target")"
     return 0
   fi
-  return 1
+  part=$(mktemp "$target.XXXXXX") || return 115
+  if ! _vm_download "$url" "$part" "$(basename "$target")" ||
+      ! _vm_image_ok "$part" "$digest" "$min" "$xz" ||
+      ! mv -f -- "$part" "$target"; then
+    rm -f -- "$part"
+    msg_error "Download or integrity check failed for $(basename "$target")"
+    return 115
+  fi
 }
-vm_fetch_image() {
-  local url="${1:?url}" target="${2:?target}"
-  shift 2
-  local min_bytes=0 exact_bytes="" sha256="" sha1="" advisory_sha1="" needs_bytes=""
-  local checksum_url="" cache=no xz=no
-  local got avail_mib need_mib have part sha_tool="" sha_want="" discovered
 
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-    --cache) cache=yes; shift ;;
-    --verify-xz) xz=yes; shift ;;
-    --min-bytes) min_bytes="$2"; shift 2 ;;
-    --exact-bytes) exact_bytes="$2"; shift 2 ;;
-    --sha256) sha256="$2"; shift 2 ;;
-    --sha1) sha1="$2"; shift 2 ;;
-    --checksum-url) checksum_url="$2"; shift 2 ;;
-    --advisory-sha1) advisory_sha1="$2"; shift 2 ;;
-    --needs-bytes) needs_bytes="$2"; shift 2 ;;
-    *) msg_error "vm_fetch_image: unknown option $1"; return 2 ;;
-    esac
-  done
-
-  local resolved
-  resolved="$(_vm_debian_build_url "$url")"
-  if [[ "$resolved" != "$url" ]]; then
-    msg_warn "cloud.debian.org has no $(basename "$url") in latest/ right now; using build $(basename "$(dirname "$resolved")")"
-    url="$resolved"
-  fi
-
-  if [[ -n "$sha256" ]]; then
-    sha_tool=sha256sum sha_want="${sha256,,}"
-  elif [[ -n "$sha1" ]]; then
-    sha_tool=sha1sum sha_want="$sha1"
-  elif [[ -n "$checksum_url" ]]; then
-    # Looked up by the file's own name: download URLs such as SourceForge's
-    # .../file.iso/download do not end in it.
-    if discovered=$(_vm_checksum_from_sums "$checksum_url" "$(basename "$target")"); then
-      read -r sha_tool sha_want <<<"$discovered"
-    else
-      msg_warn "No checksum for $(basename "$target") in ${checksum_url}; checking the size only"
-    fi
-  elif discovered=$(vm_image_checksum "$url"); then
-    read -r sha_tool sha_want <<<"$discovered"
-  fi
-
-  if [[ "$cache" == yes && -e "$target" ]]; then
-    local keep="${target}.keep"
-    if _vm_image_ok "$target" "$exact_bytes" "$min_bytes" "$sha_tool" "$sha_want" "$xz"; then
-      rm -f "$keep"
-      msg_ok "Using cached ${CL}${BL}$(basename "$target")${CL}"
-      return 0
-    fi
-    if [[ -n "$sha_want" && -f "$keep" && "$(<"$keep")" == "${sha_tool}:${sha_want}" ]]; then
-      msg_ok "Using cached ${CL}${BL}$(basename "$target")${CL} (kept; the upstream has not changed)"
-      return 0
-    fi
-    if _vm_cache_choice "$target" "$url"; then
-      msg_warn "Replacing the cached $(basename "$target")"
-      rm -f "$target" "$keep"
-    elif [[ -n "$sha_want" ]]; then
-      printf '%s' "${sha_tool}:${sha_want}" >"$keep"
-      msg_ok "Using cached ${CL}${BL}$(basename "$target")${CL} (kept until the upstream changes)"
-      return 0
-    else
-      msg_ok "Using cached ${CL}${BL}$(basename "$target")${CL}"
-      return 0
-    fi
-  fi
-
-  mkdir -p "$(dirname "$target")"
-
-  # Download plus unpacked size plus a GiB, checked before transferring.
-  need_mib=$(((${needs_bytes:-0} + ${exact_bytes:-0}) / 1048576 + 1024))
-  if ((need_mib > 1024)); then
-    avail_mib=$(df -Pm "$(dirname "$target")" | awk 'NR==2 {print $4}')
-    if ((avail_mib < need_mib)); then
-      msg_error "Need ${need_mib} MiB free in $(dirname "$target"), there is ${avail_mib} MiB"
-      msg_error "Free some space, or point TMPDIR at a filesystem that has room."
-      return 1
-    fi
-  fi
-
-  # Into a partial file, so a killed transfer cannot be mistaken for the image.
-  part="${target}.part"
-  rm -f "$part"
-  _vm_download "$url" "$part" "$(basename "$target")" || return 1
-
-  got=$(stat -c%s "$part" 2>/dev/null || echo 0)
-  if [[ -n "$exact_bytes" ]] && ((got != exact_bytes)); then
-    rm -f "$part"
-    msg_error "Downloaded ${got} bytes, expected ${exact_bytes}"
-    return 1
-  fi
-  if ((min_bytes > 0 && got < min_bytes)); then
-    rm -f "$part"
-    msg_error "Downloaded ${got} bytes, which is too small to be the image"
-    msg_error "A mirror most likely served an error page with status 200."
-    return 1
-  fi
-
-  if [[ -n "$sha_want" ]] && command -v "$sha_tool" >/dev/null 2>&1; then
-    have=$("$sha_tool" "$part" | awk '{print $1}')
-    if [[ "$have" != "$sha_want" ]]; then
-      rm -f "$part"
-      msg_error "${sha_tool%sum} mismatch: got ${have}, expected ${sha_want}"
-      return 1
-    fi
-  fi
-
-  if [[ "$xz" == yes ]] && command -v xz >/dev/null 2>&1; then
-    if ! xz -t "$part" &>/dev/null; then
-      rm -f "$part"
-      msg_error "$(basename "$url") is not a valid xz archive"
-      return 1
-    fi
-  fi
-
-  if [[ -n "$advisory_sha1" ]] && command -v sha1sum >/dev/null 2>&1; then
-    have=$(sha1sum "$part" | awk '{print $1}')
-    if [[ "$have" == "$advisory_sha1" ]]; then
-      msg_ok "Verified sha1 ${CL}${BL}${advisory_sha1}${CL}"
-    else
-      msg_warn "The vendor index lists sha1 ${advisory_sha1}, this file is ${have}"
-      msg_warn "Size is correct, so this is the index lagging a respin -- continuing"
-    fi
-  fi
-
-  mv -f "$part" "$target"
-  return 0
+_vm_image_ok() {
+  [[ -s $1 && $(stat -c%s "$1") -ge $3 ]] && pxs_verify "$1" "$2" || return 1
+  [[ $4 != yes ]] || xz -t "$1"
 }
 
 # One call for provisioning, whichever engine is underneath. Both wizards
@@ -2540,7 +2245,6 @@ vm_post_create_error() {
   export FAILED_COMMAND FAILED_LINE FAILED_FUNCTION
   msg_warn "A step after VM creation failed (line ${line}, exit ${rc}): ${cmd}"
   msg_warn "VM ${VMID:-?} is left in place -- finish the remaining configuration by hand."
-  declare -f post_update_to_api >/dev/null 2>&1 && post_update_to_api "failed" "$rc"
   exit "$rc"
 }
 
@@ -2873,48 +2577,7 @@ check_hostname_conflict() {
 }
 
 set_description() {
-  local script_slug script_url donate_url
-  script_slug="${SCRIPT_SLUG:-${NSAPP:-$APP}}"
-  script_slug="$(echo "$script_slug" | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
-  script_url="https://community-scripts.org/scripts/${script_slug}"
-  donate_url="https://community-scripts.org/donate"
-  local description_title="${APP:-${NSAPP} VM}"
-
-  DESCRIPTION=$(
-    cat <<EOF
-<div align='center'>
-  <a href='https://community-scripts.org' target='_blank' rel='noopener noreferrer'>
-      <img src='https://raw.githubusercontent.com/community-scripts/core/main/images/logo-description.png' alt='Community-Scripts' width='192' height='112' style='width:192px;height:112px;'/>
-  </a>
-
-  <h2 style='font-size: 24px; margin: 20px 0;'>${description_title}</h2>
-   <p style='margin: 16px 0;'>
-    <a href='${donate_url}' target='_blank' rel='noopener noreferrer'>
-      <img src='https://img.shields.io/badge/%E2%9D%A4%EF%B8%8F-Sponsoring%20%26%20Donations-FF5E5B' alt='Sponsoring and donations' />
-    </a>
-  </p>
-
-  <p style='margin: 12px 0;'>
-    <a href='${script_url}' target='_blank' rel='noopener noreferrer'>
-      <img src='https://img.shields.io/badge/%F0%9F%93%A6-Open%20Script%20Page-00617f' alt='Open script page' />
-    </a>
-  </p>
-
-  <span style='margin: 0 10px;'>
-    <i class="fa fa-github fa-fw" style="color: #f5f5f5;"></i>
-    <a href='https://github.com/community-scripts/ProxmoxVE' target='_blank' rel='noopener noreferrer' style='text-decoration: none; color: #00617f;'>GitHub</a>
-  </span>
-  <span style='margin: 0 10px;'>
-    <i class="fa fa-comments fa-fw" style="color: #f5f5f5;"></i>
-    <a href='https://github.com/community-scripts/ProxmoxVE/discussions' target='_blank' rel='noopener noreferrer' style='text-decoration: none; color: #00617f;'>Discussions</a>
-  </span>
-  <span style='margin: 0 10px;'>
-    <i class="fa fa-exclamation-circle fa-fw" style="color: #f5f5f5;"></i>
-    <a href='https://github.com/community-scripts/ProxmoxVE/issues' target='_blank' rel='noopener noreferrer' style='text-decoration: none; color: #00617f;'>Issues</a>
-  </span>
-</div>
-EOF
-  )
+  DESCRIPTION=$(pxs_description "$APP")
   qm set "$VMID" -description "$DESCRIPTION" >/dev/null
   _vm_apply_tags
 }

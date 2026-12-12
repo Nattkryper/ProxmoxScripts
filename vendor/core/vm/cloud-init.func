@@ -17,7 +17,7 @@
 #   - Cloud-Init status monitoring and waiting
 #
 # Usage:
-#   source <(curl -fsSL https://raw.githubusercontent.com/community-scripts/core/main/vm/cloud-init.func)
+
 #   setup_cloud_init "$VMID" "$STORAGE" "$HN" "yes"
 #
 # Compatible with: Debian, Ubuntu, and all Cloud-Init enabled distributions
@@ -33,7 +33,7 @@ _OLD_SET_STATE=$(set +o | grep -E 'set -(e|u|o)')
 set +u
 
 CLOUDINIT_DEFAULT_USER="${CLOUDINIT_DEFAULT_USER:-root}"
-CLOUDINIT_DNS_SERVERS="${CLOUDINIT_DNS_SERVERS:-1.1.1.1 8.8.8.8}"
+CLOUDINIT_DNS_SERVERS="${CLOUDINIT_DNS_SERVERS:-}"
 CLOUDINIT_SEARCH_DOMAIN="${CLOUDINIT_SEARCH_DOMAIN:-local}"
 CLOUDINIT_SSH_KEYS="${CLOUDINIT_SSH_KEYS:-}" # Empty by default - user must explicitly provide keys
 
@@ -412,7 +412,7 @@ function setup_cloud_init() {
   fi
 
   # Set DNS servers
-  qm set "$vmid" --nameserver "$nameservers" >/dev/null
+  if [[ -n "$nameservers" ]]; then qm set "$vmid" --nameserver "$nameservers" >/dev/null; fi
 
   # Set search domain
   qm set "$vmid" --searchdomain "$CLOUDINIT_SEARCH_DOMAIN" >/dev/null

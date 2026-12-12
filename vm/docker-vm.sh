@@ -8,8 +8,9 @@
 # Docker VM - Creates a Docker-ready Virtual Machine
 # ==============================================================================
 
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
-source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
+[[ ${PXS_MODE:-} == docker ]] || exit 115
+source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+_cs_source_func pve/vm-core.func
 load_functions
 
 # ==============================================================================
@@ -23,7 +24,6 @@ var_version="13"
 ARCH=$(dpkg --print-architecture)
 
 GEN_MAC=02:$(openssl rand -hex 5 | awk '{print toupper($0)}' | sed 's/\(..\)/\1:/g; s/.$//')
-RANDOM_UUID="$(cat /proc/sys/kernel/random/uuid)"
 METHOD=""
 DISK_SIZE="10G"
 USE_CLOUD_INIT="no"
@@ -38,9 +38,9 @@ var_arm64="yes"
 set -e
 trap 'error_handler $LINENO "$BASH_COMMAND"' ERR
 trap cleanup EXIT
-trap 'post_update_to_api "failed" "130"' SIGINT
-trap 'post_update_to_api "failed" "143"' SIGTERM
-trap 'post_update_to_api "failed" "129"; exit 129' SIGHUP
+trap 'exit 130' SIGINT
+trap 'exit 143' SIGTERM
+trap 'exit 129' SIGHUP
 
 # ==============================================================================
 # OS SELECTION FUNCTIONS
@@ -110,17 +110,25 @@ function select_cloud_init() {
 }
 
 function get_image_url() {
-  local arch=$(dpkg --print-architecture)
+  local arch
+  arch=$(dpkg --print-architecture) || return 115
   case $OS_TYPE in
   debian)
     if [ "$USE_CLOUD_INIT" = "yes" ]; then
-      echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/latest/debian-${OS_VERSION}-generic-${arch}.qcow2"
+      echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/20261209-2687/debian-${OS_VERSION}-generic-${arch}-20261209-2687.qcow2"
     else
-      echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/latest/debian-${OS_VERSION}-nocloud-${arch}.qcow2"
+      echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/20261209-2687/debian-${OS_VERSION}-nocloud-${arch}-20261209-2687.qcow2"
     fi
     ;;
   ubuntu)
-    echo "https://cloud-images.ubuntu.com/${OS_CODENAME}/current/${OS_CODENAME}-server-cloudimg-${arch}.img"
+    local build
+    case $OS_CODENAME in
+      noble) build=20261017 ;;
+      jammy) build=20261109 ;;
+      resolute) build=20261129 ;;
+      *) return 115 ;;
+    esac
+    echo "https://cloud-images.ubuntu.com/$OS_CODENAME/$build/$OS_CODENAME-server-cloudimg-$arch.img"
     ;;
   esac
 }
@@ -191,7 +199,6 @@ header_info
 vm_preflight
 
 vm_start_script "Use Default Settings?" 10 58
-post_to_api_vm
 
 # ==============================================================================
 # STORAGE SELECTION
@@ -210,7 +217,7 @@ $STD apt-get -qq install lsb-release dhcpcd-base -y 2>/dev/null || true
 msg_info "Retrieving the URL for the ${OS_DISPLAY} Qcow2 Disk Image"
 URL=$(get_image_url)
 CACHE_DIR="/var/lib/vz/template/cache"
-CACHE_FILE="$CACHE_DIR/$(basename "$URL")"
+CACHE_FILE="$CACHE_DIR/docker-$(basename "$(dirname "$URL")")-$(basename "$URL")"
 mkdir -p "$CACHE_DIR"
 msg_ok "${CL}${BL}${URL}${CL}"
 
@@ -247,7 +254,8 @@ esac
 # ==============================================================================
 msg_info "Preparing ${OS_DISPLAY} image with Docker"
 
-WORK_FILE=$(mktemp --suffix=.qcow2)
+TEMP_DIR=$(mktemp -d)
+WORK_FILE="$TEMP_DIR/docker.qcow2"
 cp "$CACHE_FILE" "$WORK_FILE"
 
 # qm resize only grows the block device. Without cloud-init nothing grows the
@@ -257,40 +265,14 @@ if [ "${USE_CLOUD_INIT:-no}" != "yes" ]; then
   vm_expand_image "$WORK_FILE" "$DISK_SIZE" || true
 fi
 
-export LIBGUESTFS_BACKEND_SETTINGS=dns=8.8.8.8,1.1.1.1
-
-DOCKER_PREINSTALLED="no"
-
-# Install qemu-guest-agent and Docker during image customization
-msg_info "Installing base packages in image"
-if virt-customize -a "$WORK_FILE" --install qemu-guest-agent,curl,ca-certificates >/dev/null 2>&1; then
-  msg_ok "Installed base packages"
-
-  msg_info "Installing Docker (this may take 2-5 minutes)"
-  if virt-customize -q -a "$WORK_FILE" --run-command "curl -fsSL https://get.docker.com | sh" >/dev/null 2>&1 &&
-    virt-customize -q -a "$WORK_FILE" --run-command "systemctl enable docker" >/dev/null 2>&1; then
-    msg_ok "Installed Docker"
-
-    msg_info "Configuring Docker daemon"
-    # Optimize Docker daemon configuration
-    virt-customize -q -a "$WORK_FILE" --run-command "mkdir -p /etc/docker" >/dev/null 2>&1
-    virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/docker/daemon.json << EOF
-{
-  "storage-driver": "overlay2",
-  "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "10m",
-    "max-file": "3"
-  }
-}
-EOF' >/dev/null 2>&1
-    DOCKER_PREINSTALLED="yes"
-    msg_ok "Configured Docker daemon"
-  else
-    msg_ok "Docker will be installed on first boot"
-  fi
+DOCKER_PREINSTALLED=no
+DOCKER_SETUP=$(_pxs_file install/docker-guest.sh) || exit 115
+msg_info "Installing Docker from its signed package repository"
+if virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
+  DOCKER_PREINSTALLED=yes
+  msg_ok "Installed Docker"
 else
-  msg_ok "Packages will be installed on first boot"
+  msg_warn "Image customization failed. Scheduling the same verified routine on first boot."
 fi
 
 msg_info "Finalizing image (hostname, SSH config)"
@@ -320,38 +302,8 @@ msg_ok "Finalized image"
 
 # Create first-boot Docker install script (fallback if virt-customize failed)
 if [ "$DOCKER_PREINSTALLED" = "no" ]; then
-  if virt-customize -q -a "$WORK_FILE" --run-command 'cat > /root/install-docker.sh << "DOCKERSCRIPT"
-#!/bin/bash
-exec > /var/log/install-docker.log 2>&1
-echo "[$(date)] Starting Docker installation"
-
-for i in {1..30}; do
-  ping -c 1 8.8.8.8 >/dev/null 2>&1 && break
-  sleep 2
-done
-
-apt-get update
-apt-get install -y qemu-guest-agent curl ca-certificates
-curl -fsSL https://get.docker.com | sh
-systemctl enable docker
-systemctl start docker
-
-mkdir -p /etc/docker
-cat > /etc/docker/daemon.json << DAEMON
-{
-  "storage-driver": "overlay2",
-  "log-driver": "json-file",
-  "log-opts": { "max-size": "10m", "max-file": "3" }
-}
-DAEMON
-systemctl restart docker
-
-touch /root/.docker-installed
-echo "[$(date)] Docker installation completed"
-DOCKERSCRIPT
-chmod +x /root/install-docker.sh' >/dev/null 2>&1; then
-
-    virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/install-docker.service << "DOCKERSERVICE"
+  virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
+  virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/install-docker.service << "DOCKERSERVICE"
 [Unit]
 Description=Install Docker on First Boot
 After=network-online.target
@@ -360,17 +312,13 @@ ConditionPathExists=!/root/.docker-installed
 
 [Service]
 Type=oneshot
-ExecStart=/root/install-docker.sh
+ExecStart=/bin/bash /root/install-docker.sh firstboot
 RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
 DOCKERSERVICE
-systemctl enable install-docker.service' >/dev/null 2>&1 || true
-  else
-    msg_warn "virt-customize failed for this image. Docker must be installed manually after first boot:"
-    msg_warn "  curl -fsSL https://get.docker.com | sh"
-  fi
+systemctl enable install-docker.service' || { msg_error "Could not stage Docker first boot"; exit 115; }
 fi
 
 # Resize disk to target size
@@ -391,7 +339,7 @@ msg_ok "Created VM shell"
 # ==============================================================================
 # DISK IMPORT
 # ==============================================================================
-vm_import_disk "$VMID" "$WORK_FILE" "$STORAGE" "${DISK_IMPORT#--format }" || exit 226
+vm_import_disk "$VMID" "$WORK_FILE" "$STORAGE" "${DISK_IMPORT#--format }" || { cleanup_vmid; exit 226; }
 
 # Clean up work file
 rm -f "$WORK_FILE"
@@ -412,6 +360,7 @@ qm set $VMID --agent enabled=1 >/dev/null
 msg_ok "Attached EFI and root disk"
 
 # Set VM description
+vm_mark_created
 set_description
 
 # Cloud-Init configuration
@@ -419,7 +368,7 @@ msg_info "Configuring Cloud-Init"
 if vm_provision "$VMID"; then
   msg_ok "Cloud-Init configured"
 else
-  msg_warn "VM created, but not provisioned"
+  msg_error "Cloud-Init provisioning failed. VM left stopped."; exit 1
 fi
 
 # Start VM
@@ -452,7 +401,7 @@ echo -e "${TAB}${DGN}OS: ${BGN}${OS_DISPLAY}${CL}"
 [ -n "$VM_IP" ] && echo -e "${TAB}${DGN}IP Address: ${BGN}${VM_IP}${CL}"
 
 if [ "$DOCKER_PREINSTALLED" = "yes" ]; then
-  echo -e "${TAB}${DGN}Docker: ${BGN}Pre-installed (via get.docker.com)${CL}"
+  echo -e "${TAB}${DGN}Docker: ${BGN}Pre-installed (signed packages)${CL}"
 else
   echo -e "${TAB}${DGN}Docker: ${BGN}Installing on first boot${CL}"
   echo -e "${TAB}${YW}⚠️  Wait 2-3 minutes for installation to complete${CL}"
@@ -463,5 +412,4 @@ if [ "$USE_CLOUD_INIT" = "yes" ]; then
   display_cloud_init_info "$VMID" "$HN" 2>/dev/null || true
 fi
 
-post_update_to_api "done" "none"
 msg_ok "Completed successfully!\n"

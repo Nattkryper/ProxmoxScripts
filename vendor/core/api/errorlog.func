@@ -5,7 +5,7 @@
 # ==============================================================================
 # API/ERROR LOG EXTRACTION
 # ==============================================================================
-# Turns a failure into the telemetry error trace: which capture belongs to it,
+
 # what the failing step printed (progress chatter removed), and the one-line
 # header. Loaded through api/api.func; host side only.
 #
@@ -109,7 +109,7 @@ _tm_step_output() {
 # stdin filter: what goes into the trace. The error is at the end; a Node crash
 # prints its minified source line, which alone filled the budget.
 _tm_focus() {
-  _tm_step_output | _tm_clean_log | cut -c1-1000 | tail -n "${TELEMETRY_ERROR_MAX_LINES:-60}" | tail -c "${TELEMETRY_ERROR_MAX_BYTES:-10240}"
+  _tm_step_output | _tm_clean_log | cut -c1-1000 | tail -n "${PXS_ERROR_MAX_LINES:-60}" | tail -c "${PXS_ERROR_MAX_BYTES:-10240}"
 }
 
 # The most specific log that exists: combined (host + container), install, build.
@@ -145,7 +145,7 @@ get_error_log() {
 _tm_find_errinfo() {
   local candidate
   for candidate in \
-    "${TELEMETRY_ERRINFO:-}" \
+    "${PXS_ERRINFO:-}" \
     "${BUILD_LOG:-/nonexistent}.errinfo" \
     "${INSTALL_LOG:-/nonexistent}.errinfo"; do
     if [[ -f "$candidate" && ! -L "$candidate" && -s "$candidate" ]]; then
@@ -154,105 +154,4 @@ _tm_find_errinfo() {
     fi
   done
   return 1
-}
-
-# Tool-aware explanation when the error handler is loaded (it knows which tool ran).
-_tm_explain() {
-  if [[ -n "${2:-}" ]] && declare -f _eh_explanation >/dev/null 2>&1; then
-    _eh_explanation "$1" "$2"
-  else
-    explain_exit_code "$1"
-  fi
-}
-
-# The VM engine's colors are the text \033[...m until printf %b turns them into
-# escapes, so a step or message that holds one carries the text.
-_tm_one_line() {
-  printf '%s' "$1" | tr '\n\t' '  ' | sed -E 's/\\(033|e)\[[0-9;?]*[a-zA-Z]//g; s/\x1b\[[0-9;?]*[a-zA-Z]//g; s/ +/ /g; s/^ //; s/ $//' | head -c "${2:-300}"
-}
-
-# ------------------------------------------------------------------------------
-# _tm_error_context <exit_code>
-#
-# Sets TM_ERR_{CODE,COMMAND,LINE,FUNCTION,STEP,MESSAGE,PHASE,OUTPUT,EXPLANATION}
-# in the calling shell. A capture counts only when its code matches the one
-# being reported (or that code is the generic 1/255 bash passes up); otherwise
-# it belongs to an earlier failure.
-# ------------------------------------------------------------------------------
-_tm_error_context() {
-  local exit_code="${1:-1}" errinfo="" captured=""
-
-  TM_ERR_CODE="$exit_code"
-  TM_ERR_COMMAND="${FAILED_COMMAND:-}"
-  TM_ERR_LINE="${FAILED_LINE:-}"
-  TM_ERR_FUNCTION="${FAILED_FUNCTION:-}"
-  TM_ERR_STEP="${CS_STEP:-${CS_STEP_DONE:+after ${CS_STEP_DONE}}}"
-  TM_ERR_MESSAGE="${CS_ERROR_MSG:-}"
-  TM_ERR_PHASE="host"
-  TM_ERR_OUTPUT=""
-
-  if errinfo=$(_tm_find_errinfo); then
-    captured=$(sed -n 's/^EXIT_CODE=//p' "$errinfo" | head -n1)
-    if [[ -n "$captured" && ("$captured" == "$exit_code" || "$exit_code" == "1" || "$exit_code" == "255") ]]; then
-      TM_ERR_CODE="$captured"
-      TM_ERR_LINE=$(sed -n 's/^LINE=//p' "$errinfo" | head -n1)
-      TM_ERR_COMMAND=$(sed -n 's/^COMMAND=//p' "$errinfo" | head -n1)
-      TM_ERR_FUNCTION=$(sed -n 's/^FUNCTION=//p' "$errinfo" | head -n1)
-      local phase v
-      phase=$(sed -n 's/^PHASE=//p' "$errinfo" | head -n1)
-      [[ -z "$phase" && "$errinfo" == */.errinfo-"${SESSION_ID:-none}" ]] && phase="container"
-      if [[ "$phase" == "container" ]]; then
-        # The host's own message ("Installation failed in container ...") says nothing the container did not.
-        TM_ERR_PHASE="container"
-        TM_ERR_STEP=$(sed -n 's/^STEP=//p' "$errinfo" | head -n1)
-        TM_ERR_MESSAGE=$(sed -n 's/^MESSAGE=//p' "$errinfo" | head -n1)
-      else
-        v=$(sed -n 's/^STEP=//p' "$errinfo" | head -n1)
-        [[ -n "$v" ]] && TM_ERR_STEP="$v"
-        v=$(sed -n 's/^MESSAGE=//p' "$errinfo" | head -n1)
-        [[ -n "$v" ]] && TM_ERR_MESSAGE="$v"
-      fi
-      TM_ERR_OUTPUT=$(awk 'f{print} /^--- OUTPUT ---$/{f=1}' "$errinfo" | _tm_focus)
-    fi
-  fi
-
-  [[ -z "$TM_ERR_OUTPUT" ]] && TM_ERR_OUTPUT=$(get_error_log)
-  [[ "$TM_ERR_LINE" =~ ^[0-9]+$ ]] || TM_ERR_LINE=""
-  [[ "$TM_ERR_COMMAND" == "unknown" ]] && TM_ERR_COMMAND=""
-  [[ "$TM_ERR_FUNCTION" == "main" ]] && TM_ERR_FUNCTION=""
-
-  TM_ERR_COMMAND=$(_tm_one_line "$TM_ERR_COMMAND" 300)
-  TM_ERR_STEP=$(_tm_one_line "$TM_ERR_STEP" 120)
-  TM_ERR_MESSAGE=$(_tm_one_line "$TM_ERR_MESSAGE" 300 | sed -E 's/\b([0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b/\1.x.x.x/g')
-  TM_ERR_EXPLANATION=$(_tm_explain "$TM_ERR_CODE" "$TM_ERR_COMMAND")
-}
-
-# _tm_format_error - the trace from TM_ERR_* (see _tm_error_context)
-#
-#   exit_code=N | <explanation>[ | step: S][ | in F][ | at line L: C]
-#   ---
-#   <output of the failing step>
-_tm_format_error() {
-  local header="exit_code=${TM_ERR_CODE} | ${TM_ERR_EXPLANATION}"
-  [[ -n "$TM_ERR_STEP" ]] && header+=" | step: ${TM_ERR_STEP}"
-  [[ -n "$TM_ERR_FUNCTION" ]] && header+=" | in ${TM_ERR_FUNCTION}"
-  if [[ -n "$TM_ERR_COMMAND" && -n "$TM_ERR_LINE" ]]; then
-    header+=" | at line ${TM_ERR_LINE}: ${TM_ERR_COMMAND}"
-  elif [[ -n "$TM_ERR_COMMAND" ]]; then
-    header+=" | command: ${TM_ERR_COMMAND}"
-  fi
-
-  if [[ -n "$TM_ERR_OUTPUT" ]]; then
-    printf '%s
----
-%s' "$header" "$TM_ERR_OUTPUT"
-  else
-    printf '%s' "$header"
-  fi
-}
-
-# build_error_string <exit_code>
-build_error_string() {
-  _tm_error_context "${1:-1}"
-  _tm_format_error
 }

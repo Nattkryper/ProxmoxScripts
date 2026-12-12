@@ -1,0 +1,54 @@
+# Shared by the pilot host, the staged LXC and its persistent updater.
+# The invoking launcher has authenticated SHA256SUMS against the expected ID.
+[[ ${PXS_ID:-} =~ ^[0-9a-f]{64}$ && ${PXS_ROOT:-} == /* ]] || exit 115
+readonly PXS_ID PXS_ROOT
+export COMMUNITY_SCRIPTS_ROOT="$PXS_ROOT"
+export COMMUNITY_SCRIPTS_CORE_DIR="$PXS_ROOT/vendor/core"
+
+readonly COMMUNITY_SCRIPTS_ROOT COMMUNITY_SCRIPTS_CORE_DIR
+
+_pxs_file() {
+  local rel=$1 sum entry
+  [[ $rel =~ ^[A-Za-z0-9_./-]+$ && $rel != /* && $rel != *..* ]] || return 115
+  while read -r sum entry; do
+    [[ $entry == "$rel" ]] || continue
+    [[ -f $PXS_ROOT/$rel && ! -L $PXS_ROOT/$rel ]] || break
+    [[ $(sha256sum "$PXS_ROOT/$rel" | cut -d' ' -f1) == "$sum" ]] || break
+    printf '%s\n' "$PXS_ROOT/$rel"
+    return 0
+  done <"$PXS_ROOT/SHA256SUMS"
+  echo "Missing or altered pilot file: $rel" >&2
+  return 115
+}
+
+_cs_source_func() {
+  local _module
+  _module=$(_pxs_file "vendor/core/$1") || exit 115
+  # shellcheck disable=SC1090
+  source "$_module" || { echo "Failed loading $1" >&2; exit 115; }
+}
+
+# Only accept exact URL/digest pairs included in this candidate.
+pxs_digest() {
+  local sum url
+  while read -r sum url; do
+    if [[ $url == "$1" && $sum =~ ^([a-f0-9]{64}|[a-f0-9]{128})$ ]]; then
+      printf '%s\n' "$sum"
+      return 0
+    fi
+  done <"$PXS_ROOT/policy/artifacts.lock"
+  echo "No locked artifact for $1" >&2
+  return 115
+}
+
+pxs_verify() {
+  local tool=sha256sum value
+  [[ -f $1 && ! -L $1 && $2 =~ ^([a-f0-9]{64}|[a-f0-9]{128})$ ]] || return 1
+  [[ ${#2} == 128 ]] && tool=sha512sum
+  value=$("$tool" "$1") || return 1
+  [[ ${value%% *} == "$2" ]]
+}
+
+pxs_description() {
+  printf '<div align="center"><h2>%s</h2><p>ProxmoxScripts pilot %.12s</p><p>Based on <a href="https://github.com/community-scripts/ProxmoxVE">Community Scripts</a></p></div>\n' "$1" "$PXS_ID"
+}

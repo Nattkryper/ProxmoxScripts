@@ -37,7 +37,7 @@ advanced_settings() {
     TAGS="community-script${var_tags:+;${var_tags}}"
   fi
   local STEP=1
-  local MAX_STEP=32
+  local MAX_STEP=31
 
   # Store values for back navigation - inherit from var_* app defaults
   local _ct_type="${var_unprivileged:-1}"
@@ -1087,60 +1087,8 @@ advanced_settings() {
       fi
       ;;
 
-    # ═══════════════════════════════════════════════════════════════════════════
-    # STEP 31: Optional host-side post-install hook (path on the Proxmox HOST)
-    # ═══════════════════════════════════════════════════════════════════════════
+    # STEP 31: Verbose Mode & Confirmation (host hooks excluded)
     31)
-      local _hook_prompt="Optional: absolute path to a *.sh file ON THE PROXMOX HOST.
-
-It runs as root on the HOST (NOT in the LXC) after the container
-is fully provisioned and started.
-
-Available env vars: APP, NSAPP, CTID, IP, HN, STORAGE, BRG.
-
-Leave empty to skip."
-      while true; do
-        if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
-          --title "POST-INSTALL HOOK (HOST)" \
-          --ok-button "Next" --cancel-button "Back" \
-          --inputbox "$_hook_prompt" 16 70 "${_post_install}" \
-          3>&1 1>&2 2>&3); then
-          result="$(printf '%s' "$result" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-          if [[ -z "$result" ]]; then
-            _post_install=""
-            ((STEP++))
-            break
-          fi
-          if [[ "$result" == *';'* || "$result" == *'$('* || "$result" == *'`'* || "$result" == *'&&'* || "$result" == *'||'* ]]; then
-            whiptail --backtitle "Proxmox VE Helper Scripts" --title "INVALID PATH" \
-              --msgbox "Path contains shell metacharacters. Please provide a plain absolute file path." 10 70
-            continue
-          fi
-          if [[ "$result" != /* ]]; then
-            whiptail --backtitle "Proxmox VE Helper Scripts" --title "INVALID PATH" \
-              --msgbox "Path must be absolute (start with /).\n\nGot: $result" 10 70
-            continue
-          fi
-          if [[ ! -f "$result" ]]; then
-            if ! whiptail --backtitle "Proxmox VE Helper Scripts" --title "FILE NOT FOUND" \
-              --yesno "File does not exist on host:\n\n$result\n\nKeep this path anyway?" 12 70; then
-              continue
-            fi
-          fi
-          _post_install="$result"
-          ((STEP++))
-          break
-        else
-          ((STEP--))
-          break
-        fi
-      done
-      ;;
-
-    # ═══════════════════════════════════════════════════════════════════════════
-    # STEP 32: Verbose Mode & Confirmation
-    # ═══════════════════════════════════════════════════════════════════════════
-    32)
       local verbose_default_flag="--defaultno"
       [[ "$_verbose" == "yes" ]] && verbose_default_flag=""
 

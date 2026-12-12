@@ -1,12 +1,12 @@
 # Roadmap, acceptance criteria and release process
 
-**Decision pending.** Phase 1 is documentation and static analysis only. No project Git history, imported installers, enabled CI, test deployments or releases exist. The [manifest](../upstream/manifest.json) records investigation inputs. Production eligibility starts empty.
+**Experimental pilot in progress.** The owner approved the documentation and pilot for GitHub. The [pilot report](pilot.md) records the test scope and open gates. Production eligibility remains empty. No imported workflows are enabled.
 
-## 1. Approve the baseline
+## 1. Baseline
 
-After owner approval, recheck the destination refs and working directory before establishing Git history. If the destination has changed, reconcile it before writing. Keep the initial documentation separate from the first source import. Record the exact approved P and C inputs. Reassess any intervening changes as a new candidate.
+The initial documentation and selective unmodified import are separate history commits. The [manifest](../upstream/manifest.json) records the P and C input commits. The original inventory includes two unused modules removed in the downstream patch. Reassess intervening changes as a new candidate.
 
-**Proposed first import.** Bring in the minimum coherent upstream runtime and assets for the three pilot applications, including both AdGuard OS variants, with original paths and notices. Keep unrelated installers out of the production bundle. Preserve broad catalogue compatibility through the common loaders. Stage wider imports separately for review. Exclude upstream workflows, bots, project automation, secrets, issue templates and deployment metadata. The observed trees contain 25 P and 7 C workflow files. For example, [P .github/workflows/close_issue_in_dev.yaml L271-286](https://github.com/community-scripts/ProxmoxVE/blob/4f806a036f307eab0ce112eb6403895f5dd44d78/.github/workflows/close_issue_in_dev.yaml#L271-L286) includes an administrative telemetry migration request. It is maintenance automation, separate from installation traffic.
+**Import scope.** Bring in the minimum coherent upstream runtime and assets for the three pilot applications, including both AdGuard OS variants, with original paths and notices. Keep unrelated installers out of the production bundle. Preserve broad catalogue compatibility through the common loaders. Stage wider imports separately for review. Exclude upstream workflows, bots, project automation, secrets, issue templates and deployment metadata. The observed trees contain 25 P and 7 C workflow files. For example, [P .github/workflows/close_issue_in_dev.yaml L271-286](https://github.com/community-scripts/ProxmoxVE/blob/4f806a036f307eab0ce112eb6403895f5dd44d78/.github/workflows/close_issue_in_dev.yaml#L271-L286) includes an administrative telemetry migration request. It is maintenance automation, separate from installation traffic.
 
 ## 2. Import and maintain a small patch set
 
@@ -46,7 +46,7 @@ A positive control must make the analysis fail on a seeded reporting call, a rem
 
 ## 5. Pilot and expansion
 
-Each row starts **observed only**. Track import, human review, automated tests, isolated PVE tests and manual release approval as separate fields per installer, variant and artifact digest. Record date, tester, logs, limitations and failures. Untested combinations remain ineligible.
+See the [current pilot matrix](pilot.md) for the first three rows. The rest remain **observed only**. Track import, human review, automated tests, isolated PVE tests and manual release approval as separate fields per installer, variant and artifact digest. Record date, tester, logs, limitations and failures. Untested combinations remain ineligible.
 
 Priority | Scope | Real-world checks
 ---|---|---

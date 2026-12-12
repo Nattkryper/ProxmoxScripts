@@ -9,7 +9,7 @@
 #
 # ERR/EXIT/signal traps for every script: catch_errors.
 #
-# On the host the failure is reported with post_update_to_api. Inside the
+
 # container nothing is sent; the host reads two files after the install returns:
 #   /root/.install-<SESSION_ID>.failed        exit code
 #   /root/.install-<SESSION_ID>.log.errinfo   capture (format: api/errorlog.func)
@@ -23,11 +23,11 @@
 # _is_container_context()
 #
 # - Returns 0 (true) when running INSIDE the LXC container being installed
-# - TELEMETRY_CONTEXT can override the heuristic ("host" / "container");
-#   install.func sets TELEMETRY_CONTEXT=container during bootstrap
+# - PXS_CONTEXT can override the heuristic ("host" / "container");
+#   install.func sets PXS_CONTEXT=container during bootstrap
 # ------------------------------------------------------------------------------
 _is_container_context() {
-  case "${TELEMETRY_CONTEXT:-}" in
+  case "${PXS_CONTEXT:-}" in
   container) return 0 ;;
   host) return 1 ;;
   esac
@@ -77,7 +77,8 @@ _eh_write_errinfo() {
     _is_container_context && echo "PHASE=container" || echo "PHASE=host"
     echo "--- OUTPUT ---"
     printf '%s\n' "$output"
-  } >"${target}.tmp" 2>/dev/null && mv -f "${target}.tmp" "$target" 2>/dev/null || true
+  } | sed -E '/(password|passwd|token|bearer|secret|authorization|https?:\/\/[^ ]+:[^ ]+@)/Id' >"${target}.tmp" 2>/dev/null &&
+    chmod 600 "${target}.tmp" && mv -f "${target}.tmp" "$target" 2>/dev/null || true
 }
 
 # ------------------------------------------------------------------------------
@@ -279,12 +280,11 @@ _eh_report() {
     _eh_write_errinfo "$errinfo" "$1" "$2" "$3" "${4:-}"
     _EH_ERRINFO_DONE="$errinfo"
     _container_write_failure "$1" "$2" "$3"
-  elif declare -f post_update_to_api &>/dev/null; then
+  else
     if [[ -n "${_EH_ACTIVE_LOG:-}" ]]; then
       _eh_write_errinfo "${_EH_ACTIVE_LOG}.errinfo" "$1" "$2" "$3" "${4:-}"
-      TELEMETRY_ERRINFO="${_EH_ACTIVE_LOG}.errinfo"
+      export PXS_ERRINFO="${_EH_ACTIVE_LOG}.errinfo"
     fi
-    post_update_to_api "failed" "$1" 2>/dev/null || true
   fi
 }
 
@@ -706,7 +706,7 @@ error_handler() {
 }
 
 # ==============================================================================
-# SECTION 4: TELEMETRY & CLEANUP HELPERS FOR SIGNAL HANDLERS
+
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -770,15 +770,6 @@ on_exit() {
       : >"${INSTALL_LOG%.log}.done" 2>/dev/null || true
     fi
   else
-    if [[ "${POST_UPDATE_DONE:-}" != "true" ]] && declare -f post_update_to_api >/dev/null 2>&1; then
-      if [[ $exit_code -ne 0 ]]; then
-        post_update_to_api "failed" "$exit_code" 2>/dev/null || true
-      elif [[ "${POST_TO_API_DONE:-}" == "true" ]]; then
-        # Clean exit but no success was ever reported: the user backed out
-        # somewhere. Report as aborted so the record doesn't stay "installing".
-        post_update_to_api "aborted" "0" 2>/dev/null || true
-      fi
-    fi
 
     # Best-effort log collection on failure
     if [[ $exit_code -ne 0 ]] && declare -f ensure_log_on_host >/dev/null 2>&1; then
@@ -807,8 +798,6 @@ _eh_signal_exit() {
 
   if _is_container_context; then
     _container_write_failure "$code"
-  elif declare -f post_update_to_api &>/dev/null; then
-    post_update_to_api "aborted" "$code" 2>/dev/null || true
   fi
   _stop_container_if_installing
 

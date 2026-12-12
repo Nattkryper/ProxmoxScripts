@@ -134,7 +134,30 @@ reclaim_tty() {
 # resolve then, because it fetches as _apt. Same template, same pct, different
 # umask. Scoped to the call, so the operator's umask still governs everything
 # else we write on the host.
+_pxs_template_sum() {
+  awk -v t="$1" '
+    BEGIN { RS=""; FS="\n" }
+    {
+      hit=0; sum=""
+      for (i=1; i<=NF; i++) {
+        split($i,f,/[[:space:]]+/)
+        if (tolower(f[1])=="location:") {
+          n=split(f[2],parts,"/"); hit=(parts[n]==t)
+        }
+        if (tolower(f[1])=="sha512sum:") sum=f[2]
+      }
+      if (hit && sum!="") { print sum; exit }
+    }' "$2"
+}
+
 _pct_create() {
+  local image digest
+  image=$(pvesm path "$2") || return 115
+  digest=$(_pxs_template_sum "${2##*/}" /var/lib/pve-manager/apl-info/download.proxmox.com) || return 115
+  if [[ ${#digest} != 128 ]] || ! pxs_verify "$image" "$digest"; then
+    msg_error "Missing or mismatched Proxmox catalog digest for $2"
+    return 115
+  fi
   local prev rc
   prev="$(umask)"
   umask 022
@@ -161,13 +184,8 @@ _pve_ct_net_facts() {
   if [[ -n "$gw" ]] && ! pct exec "$CTID" -- ping -c 1 -W 2 "$gw" &>/dev/null; then
     msg_warn "The gateway ${gw} does not answer the container"
   fi
-  if ! pct exec "$CTID" -- ping -c 1 -W 2 1.1.1.1 &>/dev/null &&
-    ! pct exec "$CTID" -- ping6 -c 1 -W 2 2606:4700:4700::1111 &>/dev/null &&
-    ! pct exec "$CTID" -- sh -c 'nc -z -w 3 1.1.1.1 443 || timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"' &>/dev/null; then
-    msg_warn "The container has no connection out (1.1.1.1)"
-    rc=7
-  elif ! pct exec "$CTID" -- getent hosts "$host" &>/dev/null; then
-    msg_warn "The container reaches the internet but resolves no names"
+  if ! pct exec "$CTID" -- getent hosts "$host" &>/dev/null; then
+    msg_warn "The container cannot resolve $host"
     rc=6
   fi
   # The fetch error is the cause; "no such package" only follows from it.
@@ -273,7 +291,7 @@ _pve_dhcp_absent() {
 #
 # pct says only that the startup failed; lxc writes why to the container's
 # journal. Shows those lines and appends them to the build log, whose tail is
-# what the telemetry reports: 80 failed starts a week arrived there as nothing
+
 # more than "failed to start".
 # ------------------------------------------------------------------------------
 _pct_start_failed() {
@@ -306,7 +324,7 @@ _pct_start_failed() {
 # Restart after a config change, and say something useful when it fails. The
 # two call sites used to be `pct start "$CTID" >/dev/null 2>&1`, so a failure
 # aborted the run under errexit with a bare 255 and the output discarded - six
-# runs across four apps in the telemetry, none of them diagnosable. pct can
+
 # also return 0 and leave the container stopped, so ask for the real state.
 _pct_restart() {
   local ctid="$1" what="$2" err
@@ -396,33 +414,36 @@ _pve_ct_gone_during_setup() {
 # ------------------------------------------------------------------------------
 # _pve_fetch_install_script
 #
-# Before anything is created: a missing or unreachable install script turned up
-# only once the container stood ready, with a fork hint whatever the cause.
-# Leaves the script in _install_script, or says why not and returns 115.
-# ------------------------------------------------------------------------------
+# Check the selected guest entry point before creating a container.
 _pve_fetch_install_script() {
-  local rel="install/${var_install}.sh" base="${COMMUNITY_SCRIPTS_ROOT:-${COMMUNITY_SCRIPTS_URL}}" out err rc=0 why
-  out="$(mktemp)" err="$(mktemp)"
-  _cs_shield_hangup _cs_fetch_text "$rel" >"$out" 2>"$err" || rc=$?
-  _install_script="$(cat "$out")"
-  why="$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)" || why=""
-  rm -f "$out" "$err"
-  ((rc == 0)) && [[ -n "$_install_script" ]] && return 0
-  _install_script=""
-  if [[ "$why" == *404* ]]; then
-    msg_error "${rel} is not in ${base}"
-    msg_custom "💡" "${YW}" "If ${APP} was retired or became an addon, its ct/ script only updates existing containers:"
-    msg_custom "   " "${YW}" "https://community-scripts.org/scripts/${NSAPP}"
-    if [[ -z "${COMMUNITY_SCRIPTS_ROOT:-}" ]]; then
-      msg_custom "💡" "${YW}" "Running a fork? A ct/ script fetched with curl cannot tell the engine"
-      msg_custom "   " "${YW}" "where it came from, so set the scripts base explicitly:"
-      msg_custom "   " "${YW}" "COMMUNITY_SCRIPTS_URL=https://raw.githubusercontent.com/<you>/<repo>/<branch>"
-    fi
-  else
-    msg_error "Could not fetch ${rel} from ${base}"
-    [[ -n "$why" ]] && msg_custom "ℹ️" "${YW}" "$why"
-  fi
-  return 115
+  [[ ${var_install:-} == adguard-install ]] || return 115
+  _pxs_file "install/$var_install.sh" >/dev/null || return 115
+  _pxs_file vendor/core/lxc/install.func >/dev/null || return 115
+}
+
+# Carry the exact verified files across the filesystem boundary once.
+_pxs_stage_guest() {
+  local root="/opt/proxmoxscripts/$PXS_ID" archive="$TEMP_DIR/pilot.tar"
+  local -a files=(SHA256SUMS)
+  local _digest rel
+  while read -r _digest rel; do
+    files+=("$rel")
+  done <"$PXS_ROOT/SHA256SUMS"
+  tar -cf "$archive" -C "$PXS_ROOT" -- "${files[@]}" || return 115
+  pct exec "$CTID" -- mkdir -p "$root" &&
+    pct exec "$CTID" -- chmod 700 "$root" &&
+    pct push "$CTID" "$archive" "$root/pilot.tar" &&
+    pct exec "$CTID" -- tar -xf "$root/pilot.tar" -C "$root" &&
+    pct exec "$CTID" -- rm -f "$root/pilot.tar" &&
+    _pxs_verify_guest || return 115
+}
+
+_pxs_verify_guest() {
+  pct exec "$CTID" -- bash -p -c '
+    cd "/opt/proxmoxscripts/$1" &&
+      [[ $(sha256sum SHA256SUMS | cut -d" " -f1) == "$1" ]] &&
+      sha256sum -c SHA256SUMS >/dev/null
+  ' bash "$PXS_ID"
 }
 
 # ------------------------------------------------------------------------------
@@ -518,7 +539,7 @@ _pveam_download() {
 # _template_download_failed <pveam output>
 #
 # Says why the template download failed, as far as the host can tell, and
-# files a network or storage problem as such for the telemetry instead of as
+
 # a Proxmox one.
 # ------------------------------------------------------------------------------
 _template_download_failed() {
@@ -559,7 +580,8 @@ _template_fetch_https() {
   dest="$(pvesm path "${TEMPLATE_STORAGE}:vztmpl/${tpl}" 2>/dev/null)" || return 1
   part="${dest}.part"
   mkdir -p "${dest%/*}" 2>/dev/null || return 1
-  if _cs_shield_hangup curl -fsSL --connect-timeout 15 --max-time 900 --retry 2 -o "$part" "https://download.proxmox.com/images/${loc}" &&
+  [[ $loc =~ ^[A-Za-z0-9_./+-]+$ && $loc != *..* && $sum =~ ^[a-f0-9]{128}$ ]] || return 1
+  if _cs_shield_hangup curl -q --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 15 --max-time 900 --retry 2 -o "$part" "https://download.proxmox.com/images/${loc}" &&
     [[ "$(sha512sum "$part" | awk '{print $1}')" == "$sum" ]]; then
     mv -f "$part" "$dest"
     return 0
@@ -703,11 +725,11 @@ lxc_os_support_check() {
 # - Installs base packages (curl, sudo, etc.)
 # - Injects SSH keys if configured
 # - Executes <app>-install.sh inside container
-# - Posts installation telemetry to API if diagnostics enabled
+
 # ------------------------------------------------------------------------------
 build_container() {
-  #  if [ "$VERBOSE" == "yes" ]; then set -x; fi
-
+  [[ -z "${var_post_install:-}" ]] || { msg_error "Host hooks are unavailable in the pilot"; exit 115; }
+  [[ ${var_install:-} == adguard-install && ${var_os:-debian} =~ ^(debian|alpine)$ ]] || exit 115
   lxc_os_support_check
 
   NET_STRING="-net0 name=eth0,bridge=${BRG:-vmbr0}"
@@ -810,24 +832,7 @@ build_container() {
   # Build PCT_OPTIONS as string for export
   TEMP_DIR=$(mktemp -d)
   pushd "$TEMP_DIR" >/dev/null
-  # One bootstrap for every OS. install.func detects Alpine itself and has
-  # carried apk, OpenRC and BusyBox branches all along; the split only meant
-  # those branches never ran and Alpine got a second, thinner copy of the same
-  # eight functions that had to be fixed separately every time.
-  export FUNCTIONS_FILE_PATH="$(_cs_fetch_text "lxc/install.func")"
-
-  # Core exports for install.func
-  export DIAGNOSTICS="$DIAGNOSTICS"
-  export RANDOM_UUID="$RANDOM_UUID"
-  export EXECUTION_ID="$EXECUTION_ID"
   export SESSION_ID="$SESSION_ID"
-  # Repo attribution for container-side progress pings (container inherits the
-  # host's detection instead of re-detecting from its own cmdline)
-  export REPO_SOURCE="${REPO_SOURCE:-}"
-  export REPO_SLUG="${REPO_SLUG:-}"
-  # Virtualization platform for telemetry (container has no pveversion)
-  export TELEMETRY_PLATFORM="pve"
-  export TELEMETRY_URL TELEMETRY_PAYLOAD_VERSION
   export CACHER="$APT_CACHER"
   export CACHER_IP="$APT_CACHER_IP"
   if [[ -n "${HTTP_PROXY:-}" ]]; then
@@ -864,14 +869,10 @@ build_container() {
   # DEV_MODE exports (optional, for debugging)
   export BUILD_LOG="$BUILD_LOG"
   export INSTALL_LOG="/root/.install-${SESSION_ID}.log"
-  export COMMUNITY_SCRIPTS_URL="$COMMUNITY_SCRIPTS_URL"
-  # The engine lives in its own repo — the container needs that base too,
-  # otherwise its misc/*.func loads fall back to the hardcoded default.
-  export COMMUNITY_SCRIPTS_CORE_URL="$COMMUNITY_SCRIPTS_CORE_URL"
   # Keep host-side logging on BUILD_LOG (not exported — invisible to container)
   # Without this, get_active_logfile() would return INSTALL_LOG (a container path)
   # and all host msg_info/msg_ok/msg_error would write to /root/.install-SESSION.log
-  # on the HOST instead of BUILD_LOG, causing incomplete telemetry logs.
+
   _HOST_LOGFILE="$BUILD_LOG"
   export dev_mode="${dev_mode:-}"
   export DEV_MODE_MOTD="${DEV_MODE_MOTD:-false}"
@@ -983,7 +984,7 @@ $PCT_OPTIONS_STRING"
   # Every storage path below shells out to pvesm. Where that binary is missing
   # this is not a Proxmox host at all, and the `pvesm ... 2>/dev/null | awk`
   # pipelines just returned a bare 127 with the diagnostic thrown away - the
-  # single largest group in our telemetry. Say what actually happened instead.
+
   if ! command -v pvesm >/dev/null 2>&1; then
     msg_error "pvesm is not available - this backend expects a Proxmox VE host"
     if declare -f detect_lxc_platform >/dev/null 2>&1; then
@@ -1006,11 +1007,9 @@ $PCT_OPTIONS_STRING"
     check_storage_health "$CONTAINER_STORAGE" "$DISK_SIZE"
   fi
 
-  local _install_script=""
   _pve_fetch_install_script || exit $?
   create_lxc_container || exit $?
   # Transition to 'configuring' — container created, now setting up OS/userland
-  post_progress_to_api "configuring"
   LXC_CONFIG="/etc/pve/lxc/${CTID}.conf"
 
   # ============================================================================
@@ -1392,7 +1391,7 @@ EOF
     done
 
     # No DHCP, but IPv6: enough only where GitHub answers over it (NAT64).
-    if [ -n "$_no_dhcp" ] && [ -n "$_ip6" ] && pct exec "$CTID" -- timeout 8 bash -c 'exec 3<>/dev/tcp/github.com/443' &>/dev/null; then
+    if [ -n "$_no_dhcp" ] && [ -n "$_ip6" ] && pct exec "$CTID" -- ip -6 route show default | grep -q default; then
       ip_in_lxc="$_ip6"
     fi
 
@@ -1414,24 +1413,7 @@ EOF
       exit 118
     fi
 
-    # Verify basic connectivity: ping, or a TCP connect where the image has no ping (Amazon Linux)
-    local ping_success=false
-    for retry in {1..3}; do
-      if pct exec "$CTID" -- ping -c 1 -W 2 1.1.1.1 &>/dev/null ||
-        pct exec "$CTID" -- ping -c 1 -W 2 8.8.8.8 &>/dev/null ||
-        pct exec "$CTID" -- ping6 -c 1 -W 2 2606:4700:4700::1111 &>/dev/null ||
-        pct exec "$CTID" -- timeout 3 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' &>/dev/null; then
-        ping_success=true
-        break
-      fi
-      sleep 2
-    done
-
-    if [ "$ping_success" = false ]; then
-      msg_warn "Network configured (IP: $ip_in_lxc) but connectivity test failed - installation will continue"
-    else
-      msg_ok "Network reachable (${ip_in_lxc})"
-    fi
+    msg_ok "Network configured (${ip_in_lxc})"
   fi
   # Function to get correct GID inside container
   get_container_gid() {
@@ -1473,44 +1455,12 @@ https://dl-cdn.alpinelinux.org/alpine/$rel/main
 https://dl-cdn.alpinelinux.org/alpine/$rel/community
 EOF'
    # As for Debian below: with a dead resolver every mirror fails alike.
-   if ! pct exec "$CTID" -- /bin/sh -c 'getent hosts dl-cdn.alpinelinux.org >/dev/null 2>&1'; then
-     msg_warn "Alpine repository DNS resolution failed in container, injecting public DNS servers"
-     pct exec "$CTID" -- /bin/sh -c 'printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" >/etc/resolv.conf'
-   fi
    _cs_shield_hangup pct exec "$CTID" -- ash -c 'set -a; [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh; set +a; apk add bash newt curl openssh nano mc ncurses jq' >>"$BUILD_LOG" 2>&1 || {
-     msg_warn "apk install failed (dl-cdn.alpinelinux.org), trying alternate mirrors..."
-     local alpine_exit=0
-     _cs_shield_hangup pct exec "$CTID" -- ash -c '
-       set -a
-       [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh
-       set +a
-       ALPINE_MIRRORS="mirror.init7.net ftp.halifax.rwth-aachen.de mirrors.edge.kernel.org alpine.mirror.wearetriple.com mirror.leaseweb.com uk.alpinelinux.org dl-2.alpinelinux.org dl-4.alpinelinux.org"
-       rel="v$(grep -oE "^[0-9]+\.[0-9]+" /etc/alpine-release 2>/dev/null)"
-       [ "$rel" = v ] && rel=latest-stable
-       for m in $(printf "%s\n" $ALPINE_MIRRORS | shuf); do
-         if wget -q --spider --timeout=2 "http://$m/alpine/$rel/main/" 2>/dev/null; then
-            echo "  Attempting mirror: $m"
-            cat <<EOF >/etc/apk/repositories
-http://$m/alpine/$rel/main
-http://$m/alpine/$rel/community
-EOF
-            if apk update >/dev/null 2>&1 && apk add bash newt curl openssh nano mc ncurses jq >/dev/null 2>&1; then
-              echo "  CDN set to $m: tests passed"
-              exit 0
-            else
-              echo "  Mirror $m failed"
-            fi
-          fi
-        done
-        exit 2
-      ' && alpine_exit=0 || alpine_exit=$?
-      if [[ $alpine_exit -ne 0 ]]; then
-        if _pve_ct_gone_during_setup; then
-          install_exit_code=$_CS_SETUP_GONE_RC
-        else
-          _pve_ct_net_facts "$BUILD_LOG" && install_exit_code=100 || install_exit_code=$?
-          msg_error "Failed to install base packages in Alpine container"
-        fi
+      if _pve_ct_gone_during_setup; then
+        install_exit_code=$_CS_SETUP_GONE_RC
+      else
+        _pve_ct_net_facts "$BUILD_LOG" && install_exit_code=100 || install_exit_code=$?
+        msg_error "Failed to install base packages in Alpine container"
       fi
     }
   elif [[ "$var_os" =~ ^(debian|ubuntu|devuan)$ ]]; then
@@ -1557,17 +1507,6 @@ EOF
     fi
 
     # Detect broken DNS resolver (e.g. Tailscale MagicDNS) and inject public DNS
-    if ! pct exec "$CTID" -- bash -c "${_ct_env} getent hosts deb.debian.org >/dev/null 2>&1 && getent hosts archive.ubuntu.com >/dev/null 2>&1"; then
-      msg_warn "APT repository DNS resolution failed in container, injecting public DNS servers"
-      pct exec "$CTID" -- bash -c "echo -e 'nameserver 8.8.8.8\nnameserver 1.1.1.1' >/etc/resolv.conf"
-      # Still no names: apt spends ten minutes on its sources and mirrors before it gives up.
-      if [[ -z "${HTTP_PROXY:-}" && "${APT_CACHER:-}" != "yes" ]] && ! pct exec "$CTID" -- getent hosts deb.debian.org &>/dev/null; then
-        _pve_ct_net_facts "$BUILD_LOG" || {
-          install_exit_code=$?
-          msg_error "apt-get base packages installation failed"
-        }
-      fi
-    fi
 
     # apt does not wait for the package lists lock; DPkg::Lock::Timeout only covers dpkg's.
     local _apt_rc=0 _apt_update='cs_apt_update() {
@@ -1597,176 +1536,8 @@ EOF
       msg_error "apt-get base packages installation failed: another process in the container holds the package lists"
       install_exit_code=100
     else
-      local failed_mirror
-      # The Debian 13 template lists security.debian.org first; the main archive is what failed.
-      failed_mirror=$(pct exec "$CTID" -- sh -c "cat /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null | grep -oE '(URIs:|^deb) +https?://[^/ ]+' | sed -E 's#.*https?://##' | grep -v security | head -n1" 2>/dev/null)
-      [[ -n "$failed_mirror" ]] || failed_mirror="unknown"
-      msg_warn "apt-get update failed (${failed_mirror})."
-      msg_custom "ℹ️" "${YW}" "Probing alternate mirrors (this can take 1-2 minutes on network issues)"
-      local mirror_exit=0
-      _cs_shield_hangup pct exec "$CTID" -- env APT_BASE="$_base_pkgs" CS_APT_UPDATE="$_apt_update" bash -c '
-        eval "$CS_APT_UPDATE"
-        set -a
-        [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh
-        set +a
-        DISTRO=$(. /etc/os-release 2>/dev/null && echo "$ID" || echo "debian")
-        echo "  Mirror fallback for distro: $DISTRO"
-
-        if [ "$DISTRO" = "ubuntu" ]; then
-          EU_MIRRORS="de.archive.ubuntu.com fr.archive.ubuntu.com se.archive.ubuntu.com nl.archive.ubuntu.com it.archive.ubuntu.com ch.archive.ubuntu.com mirrors.xtom.de"
-          US_MIRRORS="us.archive.ubuntu.com archive.ubuntu.com mirrors.edge.kernel.org mirror.csclub.uwaterloo.ca mirrors.ocf.berkeley.edu mirror.math.princeton.edu"
-          AP_MIRRORS="au.archive.ubuntu.com jp.archive.ubuntu.com kr.archive.ubuntu.com tw.archive.ubuntu.com mirror.aarnet.edu.au"
-        else
-          EU_MIRRORS="ftp.de.debian.org ftp.fr.debian.org ftp.nl.debian.org ftp.uk.debian.org ftp.ch.debian.org ftp.se.debian.org ftp.it.debian.org ftp.fau.de ftp.halifax.rwth-aachen.de debian.mirror.lrz.de mirror.init7.net debian.ethz.ch mirrors.dotsrc.org debian.mirrors.ovh.net"
-          US_MIRRORS="ftp.us.debian.org ftp.ca.debian.org debian.csail.mit.edu mirrors.ocf.berkeley.edu mirrors.wikimedia.org debian.osuosl.org mirror.cogentco.com"
-          AP_MIRRORS="ftp.au.debian.org ftp.jp.debian.org ftp.tw.debian.org ftp.kr.debian.org ftp.hk.debian.org ftp.sg.debian.org mirror.aarnet.edu.au mirror.nitc.ac.in"
-        fi
-
-        TZ=$(cat /etc/timezone 2>/dev/null || echo "UTC")
-        case "$TZ" in
-          Europe/*|Arctic/*) REGIONAL="$EU_MIRRORS"; OTHERS="$US_MIRRORS $AP_MIRRORS" ;;
-          America/*) REGIONAL="$US_MIRRORS"; OTHERS="$EU_MIRRORS $AP_MIRRORS" ;;
-          Asia/*|Australia/*|Pacific/*) REGIONAL="$AP_MIRRORS"; OTHERS="$EU_MIRRORS $US_MIRRORS" ;;
-          *) REGIONAL=""; OTHERS="$EU_MIRRORS $US_MIRRORS $AP_MIRRORS" ;;
-        esac
-
-        echo "Acquire::By-Hash \"no\";" >/etc/apt/apt.conf.d/99no-by-hash
-
-        try_mirrors() {
-          for src in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-            [ -f "$src" ] || continue
-            # The templates name security.debian.org without its path, which the rewrite below skips.
-            sed -i -E "s#^(URIs:|deb) +https?://security\.debian\.org/?( |\$)#\1 http://security.debian.org/debian-security\2#" "$src"
-            sed -i "s|URIs: http[s]*://[^/]*/|URIs: http://${1}/|g; s|deb http[s]*://[^/]*/|deb http://${1}/|g" "$src"
-          done
-          rm -rf /var/lib/apt/lists/*
-          APT_OUT=$(cs_apt_update)
-          APT_RC=$?
-          # Twelve of the thirty mirrors here carry no debian-security (ftp.debian.org among them).
-          if [ $APT_RC -ne 0 ] && echo "$APT_OUT" | grep -qE "^(Err|E|Error):.*//${1}/debian-security"; then
-            for src in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do
-              [ -f "$src" ] && sed -i "s|http://${1}/debian-security|http://security.debian.org/debian-security|g" "$src"
-            done
-            APT_OUT=$(cs_apt_update)
-            APT_RC=$?
-          fi
-          if [ $APT_RC -eq 75 ]; then
-            echo "  The package lists are still locked, another mirror cannot change that"
-            exit 3
-          fi
-          if echo "$APT_OUT" | grep -qi "hashsum\|hash sum"; then
-            echo "  Mirror $1 failed (hash mismatch)"
-            return 1
-          elif echo "$APT_OUT" | grep -qi "SSL\|certificate"; then
-            echo "  Mirror $1 failed (SSL/certificate error)"
-            return 1
-          elif [ $APT_RC -ne 0 ]; then
-            echo "  Mirror $1 failed (apt-get update error)"
-            return 1
-          elif apt-get install -y $APT_BASE >/dev/null 2>&1; then
-            echo "  CDN set to $1: tests passed"
-            return 0
-          else
-            echo "  Mirror $1 failed (package install error)"
-            return 1
-          fi
-        }
-
-        scan_reachable() {
-          local result=""
-          for m in $1; do
-            if timeout 2 bash -c "echo >/dev/tcp/$m/80" 2>/dev/null; then
-              result="$result $m"
-            fi
-          done
-          echo "$result" | xargs
-        }
-
-        # Phase 1: Scan global mirrors first (independent of local CDN issues)
-        echo "  Phase 1/3: Scanning global mirrors for reachability..."
-        OTHERS_OK=$(scan_reachable "$OTHERS")
-        OTHERS_PICK=$(printf "%s\n" $OTHERS_OK | shuf | head -3 | xargs)
-
-        if [ -z "$OTHERS_PICK" ]; then
-          echo "  No reachable global mirrors found"
-        fi
-
-        for mirror in $OTHERS_PICK; do
-          echo "  Attempting mirror: $mirror"
-          try_mirrors "$mirror" && exit 0
-        done
-
-        # Phase 2: Try primary mirror
-        echo "  Phase 2/3: Trying primary mirror..."
-        if [ "$DISTRO" = "ubuntu" ]; then
-          PRIMARY="archive.ubuntu.com"
-        else
-          PRIMARY="ftp.debian.org"
-        fi
-        if timeout 2 bash -c "echo >/dev/tcp/$PRIMARY/80" 2>/dev/null; then
-          echo "  Attempting mirror: $PRIMARY"
-          try_mirrors "$PRIMARY" && exit 0
-        fi
-
-        # Phase 3: Fall back to regional mirrors
-        echo "  Phase 3/3: Scanning regional mirrors..."
-        REGIONAL_OK=$(scan_reachable "$REGIONAL")
-        REGIONAL_PICK=$(printf "%s\n" $REGIONAL_OK | shuf | head -3 | xargs)
-
-        if [ -z "$REGIONAL_PICK" ]; then
-          echo "  No reachable regional mirrors found"
-        fi
-
-        for mirror in $REGIONAL_PICK; do
-          echo "  Attempting mirror: $mirror"
-          try_mirrors "$mirror" && exit 0
-        done
-
-        exit 2
-      ' && mirror_exit=0 || mirror_exit=$?
-      local _net_rc=0
-      if [[ $mirror_exit -ne 0 ]] && _pve_ct_gone_during_setup; then
-        install_exit_code=$_CS_SETUP_GONE_RC
-      elif [[ $mirror_exit -ne 0 ]] && { _pve_ct_net_facts "$BUILD_LOG" || _net_rc=$?; ((_net_rc)); }; then
-        # No mirror helps a container without a way out, so none is asked for.
-        msg_error "apt-get base packages installation failed"
-        install_exit_code=$_net_rc
-      elif [[ $mirror_exit -eq 2 ]] && { : >/dev/tty; } 2>/dev/null; then
-        msg_warn "Multiple mirrors failed (possible CDN synchronization issue)."
-        if [[ "$var_os" == "ubuntu" ]]; then
-          msg_warn "Find Ubuntu mirrors at: https://launchpad.net/ubuntu/+archivemirrors"
-        else
-          msg_warn "Find Debian mirrors at: https://www.debian.org/mirror/list"
-        fi
-        local custom_mirror=""
-        while true; do
-          # A read that fails is a console that is gone, not an empty answer to ask about again.
-          read -rp "  Enter a mirror hostname (or 'skip' to abort): " custom_mirror </dev/tty || custom_mirror="skip"
-          [[ -z "$custom_mirror" ]] && continue
-          [[ "$custom_mirror" == "skip" ]] && break
-          [[ ! "$custom_mirror" =~ ^[a-zA-Z0-9._-]+$ ]] && {
-            msg_warn "Invalid hostname format."
-            continue
-          }
-          pct exec "$CTID" -- bash -c "
-            for src in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-              [ -f \"\$src\" ] && sed -i \"s|URIs: http[s]*://[^/]*/|URIs: http://${custom_mirror}/|g; s|deb http[s]*://[^/]*/|deb http://${custom_mirror}/|g\" \"\$src\"
-            done
-            rm -rf /var/lib/apt/lists/*
-            apt-get update >/dev/null 2>&1 && apt-get install -y ${_base_pkgs} >/dev/null 2>&1
-          " && break
-          msg_warn "Mirror '${custom_mirror}' also failed. Try another or type 'skip'."
-        done
-        if [[ "$custom_mirror" == "skip" ]]; then
-          msg_warn "Mirror selection aborted by user ('skip')"
-          msg_warn "Aborting installation before base package bootstrap"
-          post_update_to_api "aborted" "130" "force"
-          install_exit_code=130
-        fi
-      elif [[ $mirror_exit -ne 0 ]]; then
-        msg_error "apt-get base packages installation failed"
-        install_exit_code=100
-      fi
+      _pve_ct_net_facts "$BUILD_LOG" && install_exit_code=100 || install_exit_code=$?
+      msg_error "Failed to install base packages using configured APT sources"
     fi
   else
     # Non-apt, non-apk systems: Fedora/Rocky/Alma/CentOS/openEuler/openSUSE/Arch/Gentoo
@@ -1838,14 +1609,9 @@ PROFILE
   if [[ $install_exit_code -eq 0 ]]; then
     msg_ok "Container customized"
 
-    if [[ "${DNS_RETRY_OVERRIDE:-false}" == "true" ]]; then
-      msg_info "Applying the DNS override (8.8.8.8, 1.1.1.1)"
-      pct exec "$CTID" -- bash -c "printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' >/etc/resolv.conf" >/dev/null 2>&1 || true
-      msg_ok "DNS override applied"
-    fi
+    _pxs_stage_guest || { msg_error "Could not verify guest payload"; exit 115; }
 
     install_ssh_keys_into_ct
-    start_install_timer
 
     export CONTAINER_INSTALLING=true
 
@@ -1859,8 +1625,9 @@ PROFILE
       msg_custom "   " "${YW}" "Follow it with: pct exec ${CTID} -- tail -f /root/.install-${SESSION_ID}.log"
     fi
     _CS_INSTALL_STARTED="$(date +%s)"
-    lxc-attach -n "$CTID" -- bash -c "printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
-$_install_script"
+    lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
+exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
     local lxc_exit=$?
 
     # The terminal went and took lxc-attach with it; the install inside did
@@ -1945,15 +1712,15 @@ $_install_script"
 
       local host_errinfo="/tmp/.errinfo-${SESSION_ID}"
       if timeout 8 pct pull "$CTID" "/root/.install-${SESSION_ID}.log.errinfo" "$host_errinfo" 2>/dev/null && [[ -s "$host_errinfo" ]]; then
-        TELEMETRY_ERRINFO="$host_errinfo"
-        export TELEMETRY_ERRINFO
+        PXS_ERRINFO="$host_errinfo"
+        export PXS_ERRINFO
       fi
     fi
 
     # The checks below look at what the failing step printed, not the whole run.
     local failure_log="/tmp/.failure-${SESSION_ID:-$$}.log"
-    if [[ -s "${TELEMETRY_ERRINFO:-}" ]]; then
-      awk 'f{print} /^--- OUTPUT ---$/{f=1}' "$TELEMETRY_ERRINFO" >"$failure_log" 2>/dev/null
+    if [[ -s "${PXS_ERRINFO:-}" ]]; then
+      awk 'f{print} /^--- OUTPUT ---$/{f=1}' "$PXS_ERRINFO" >"$failure_log" 2>/dev/null
     elif [[ -s "$combined_log" ]] && declare -f _tm_focus >/dev/null 2>&1; then
       _tm_focus <"$combined_log" >"$failure_log" 2>/dev/null
     else
@@ -1987,21 +1754,6 @@ $_install_script"
       fi
     fi
 
-    if [[ "$is_apt_issue" == true ]]; then
-      export ERROR_CATEGORY_OVERRIDE="dependency"
-    elif [[ "$is_oom" == true ]]; then
-      export ERROR_CATEGORY_OVERRIDE="resource"
-    elif [[ "$is_network_issue" == true ]]; then
-      export ERROR_CATEGORY_OVERRIDE="network"
-    elif [[ "$is_disk_full" == true ]]; then
-      export ERROR_CATEGORY_OVERRIDE="storage"
-    elif [[ "$is_cmd_not_found" == true ]]; then
-      export ERROR_CATEGORY_OVERRIDE="dependency"
-    fi
-
-    $STD echo -e "${TAB}⏳ Reporting failure to telemetry..."
-    post_update_to_api "failed" "$install_exit_code"
-    $STD echo -e "${TAB}${CM:-✔} Failure reported"
 
     if [[ -n "$CTID" && -n "${SESSION_ID:-}" ]]; then
       msg_custom "📋" "${YW}" "Installation log: ${combined_log}"
@@ -2030,7 +1782,7 @@ $_install_script"
     echo ""
 
     local error_explanation="" failed_cmd=""
-    [[ -s "${TELEMETRY_ERRINFO:-}" ]] && failed_cmd="$(sed -n 's/^COMMAND=//p' "$TELEMETRY_ERRINFO" | head -n1)"
+    [[ -s "${PXS_ERRINFO:-}" ]] && failed_cmd="$(sed -n 's/^COMMAND=//p' "$PXS_ERRINFO" | head -n1)"
     if declare -f _eh_explanation >/dev/null 2>&1; then
       error_explanation="$(_eh_explanation "$install_exit_code" "$failed_cmd")"
     elif declare -f explain_exit_code >/dev/null 2>&1; then
@@ -2080,6 +1832,9 @@ $_install_script"
       ;;
     esac
 
+    if [[ "$is_network_issue" == true ]]; then
+      msg_warn "Check the selected gateway, DNS, proxy and package sources before retrying."
+    fi
     if [[ -n "$error_explanation" ]]; then
       echo -e "${TAB}${RD}Error: ${error_explanation}${CL}"
       echo ""
@@ -2121,7 +1876,7 @@ $_install_script"
     echo -e "  ${GN}3)${CL} Retry with verbose mode (full rebuild)"
 
     local next_option=4
-    local APT_OPTION="" OOM_OPTION="" DNS_OPTION="" DISK_OPTION=""
+      local APT_OPTION="" OOM_OPTION="" DISK_OPTION=""
 
     if [[ "$is_apt_issue" == true ]]; then
       if [[ "$var_os" == "alpine" ]]; then
@@ -2159,11 +1914,6 @@ $_install_script"
     fi
 
     # 7: no connection out at all, which other DNS servers do not change
-    if [[ "$is_network_issue" == true && $install_exit_code -ne 7 ]]; then
-      echo -e "  ${GN}${next_option})${CL} Retry with DNS override in LXC (8.8.8.8 / 1.1.1.1)"
-      DNS_OPTION=$next_option
-      next_option=$((next_option + 1))
-    fi
 
     local max_option=$((next_option - 1))
 
@@ -2193,8 +1943,10 @@ $_install_script"
         echo -e "\n${TAB}${YW}Container ${CTID} kept for debugging${CL}"
         if [[ "${DEV_MODE_MOTD:-false}" == "true" ]]; then
           echo -e "${TAB}${HOLD}${DGN}Setting up MOTD and SSH for debugging...${CL}"
-          if pct exec "$CTID" -- bash -c "
-              source <(curl -fsSL --retry 3 --retry-delay 1 --retry-connrefused --connect-timeout 10 \"${COMMUNITY_SCRIPTS_CORE_URL}/lxc/install.func\")
+          if _pxs_verify_guest && pct exec "$CTID" -- bash -p -c "
+              export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+              source \"\$PXS_ROOT/lib/local.func\" || exit 115
+              _cs_source_func lxc/install.func
               declare -f motd_ssh >/dev/null 2>&1 && motd_ssh || true
             " >/dev/null 2>&1; then
             local ct_ip=$(pct exec "$CTID" ip a s dev eth0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1)
@@ -2221,7 +1973,6 @@ $_install_script"
         echo -e "  Verbose: ${GN}enabled${CL}"
         echo ""
         msg_custom "ℹ️" "${YW}" "Restarting installation..."
-        declare -f telemetry_new_attempt &>/dev/null && telemetry_new_attempt
         build_container
         return $?
         ;;
@@ -2258,26 +2009,17 @@ $_install_script"
           echo ""
           msg_info "Re-running installation script..."
 
-          declare -f telemetry_new_attempt &>/dev/null && telemetry_new_attempt
-          declare -f post_to_api &>/dev/null && post_to_api 2>/dev/null || true
 
           set +Eeuo pipefail
           trap - ERR
-          local _install_script
-          # The ERR trap is off here on purpose, so a failed fetch would hand
-          # lxc-attach an empty script, run nothing, and record success.
-          _install_script="$(_cs_fetch_text "install/${var_install}.sh")" || true
-          if [[ -z "$_install_script" ]]; then
-            set -Eeuo pipefail
-            trap 'error_handler' ERR
-            msg_error "Could not fetch install/${var_install}.sh for the retry"
-            exit 115
-          fi
+          _pve_fetch_install_script || exit 115
           stop_spinner
           _MSG_BLOCKS=()
           _CS_INSTALL_STARTED="$(date +%s)"
-          lxc-attach -n "$CTID" -- bash -c "printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
-$_install_script"
+          _pxs_verify_guest || exit 115
+          lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
+exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
           local apt_retry_exit=$?
           if [[ "${_CS_HANGUP:-}" == "1" && $apt_retry_exit -ne 0 ]]; then
             _pve_wait_for_detached_install
@@ -2304,7 +2046,6 @@ $_install_script"
           if [[ $apt_retry_code -eq 0 ]]; then
             msg_ok "Installation completed successfully after APT repair!"
             INSTALL_COMPLETE=true
-            post_update_to_api "done" "0" "force"
             _pve_protect_ct
             return 0
           else
@@ -2340,7 +2081,6 @@ $_install_script"
           echo -e "  Verbose: ${GN}enabled${CL}"
           echo ""
           msg_custom "ℹ️" "${YW}" "Restarting installation..."
-          declare -f telemetry_new_attempt &>/dev/null && telemetry_new_attempt
           build_container
           return $?
         fi
@@ -2369,34 +2109,10 @@ $_install_script"
           echo -e "  Verbose: ${GN}enabled${CL}"
           echo ""
           msg_custom "ℹ️" "${YW}" "Restarting installation..."
-          declare -f telemetry_new_attempt &>/dev/null && telemetry_new_attempt
           build_container
           return $?
         fi
 
-        if [[ -n "${DNS_OPTION}" && "${response}" == "${DNS_OPTION}" ]]; then
-          handled=true
-          echo -e "\n${TAB}${HOLD}${YW}Removing container ${CTID} for rebuild with DNS override...${CL}"
-          pct stop "$CTID" &>/dev/null || true
-          pct destroy "$CTID" &>/dev/null || true
-          echo -e "${BFR}${CM}${GN}Container ${CTID} removed${CL}"
-          echo ""
-          local old_ctid="$CTID"
-          export CTID=$(get_valid_container_id "$CTID")
-          export DNS_RETRY_OVERRIDE="true"
-          export VERBOSE="yes"
-          export var_verbose="yes"
-
-          echo -e "${YW}Rebuilding with DNS override in LXC:${CL}"
-          echo -e "  Container ID: ${old_ctid} → ${CTID}"
-          echo -e "  DNS: ${GN}8.8.8.8, 1.1.1.1${CL} (inside LXC only)"
-          echo -e "  Verbose: ${GN}enabled${CL}"
-          echo ""
-          msg_custom "ℹ️" "${YW}" "Restarting installation..."
-          declare -f telemetry_new_attempt &>/dev/null && telemetry_new_attempt
-          build_container
-          return $?
-        fi
 
         if [[ "$handled" == false ]]; then
           echo -e "\n${TAB}${YW}Invalid option. Container ${CTID} kept.${CL}"
@@ -2425,9 +2141,6 @@ $_install_script"
     #
     # force stays where the outcome genuinely changed since the first report, as
     # after a successful rebuild.
-    $STD echo -e "${TAB}⏳ Finalizing telemetry report..."
-    post_update_to_api "failed" "$install_exit_code"
-    $STD echo -e "${TAB}${CM:-✔} Telemetry finalized"
 
     trap - TSTP TTIN TTOU
     exit $install_exit_code
@@ -3004,118 +2717,6 @@ Continue anyway?" 14 70; then
   return 0
 }
 
-# A distro appears in the catalog under whichever variant names it actually
-# builds. Nearly all use "default"; Gentoo publishes only openrc and systemd,
-# so a hardcoded "default" filter made it permanently unfindable. First match
-# wins, so the init system the engine expects leads.
-_lxc_catalog_variants() {
-  case "${1,,}" in
-  gentoo) echo "openrc systemd" ;;
-  *) echo "default" ;;
-  esac
-}
-
-# Pulls the catalog index to $1. Kept apart from the lookup so an unreachable
-# catalog reports as a network failure instead of "no such image".
-_lxc_catalog_fetch() {
-  command -v jq >/dev/null 2>&1 || {
-    $STD apt-get update
-    $STD apt-get install -y jq || return 1
-  }
-  curl -fsSL --max-time 30 -o "${1:?index path}" \
-    "https://images.linuxcontainers.org/streams/v1/images.json"
-}
-
-# No version asked for. The catalog carries no stable/latest marker -- Debian
-# lists forky (14, unreleased) beside trixie -- so picking by build date would
-# hand out a testing release. Use the codenames the UI already defaults to,
-# and otherwise only answer when the distro ships a single release at all.
-_lxc_catalog_default_release() {
-  local os="${1,,}" arch="$2" variant="$3" index="$4"
-  case "$os" in
-  debian)
-    printf '%s' "${DEBIAN_DEFAULT_CODENAME:-}"
-    return
-    ;;
-  ubuntu)
-    printf '%s' "${UBUNTU_DEFAULT_CODENAME:-}"
-    return
-    ;;
-  alpine)
-    printf '%s' "${ALPINE_DEFAULT_VERSION:-}"
-    return
-    ;;
-  esac
-  jq -r --arg os "$os" --arg arch "$arch" --arg variant "$variant" '
-    [ .products[]
-      | select(.arch == $arch and .variant == $variant)
-      | select((.os | ascii_downcase) == $os)
-      | .release ] | unique
-    | if length == 1 then .[0] else empty end
-  ' "$index" 2>/dev/null
-}
-
-# Echoes the catalog path of a usable rootfs image for os/version/arch.
-# Prefers the plain tarball. A squashfs counts as usable -- it just has to be
-# unpacked first -- and is what Nixos ships instead of a tarball.
-# var_version has to keep matching the pveam template name (archlinux-base, devuan-5),
-# and the catalog names those releases differently.
-_lxc_catalog_release_alias() {
-  case "${1,,}:${2}" in
-  archlinux:base) printf 'current' ;;
-  devuan:5 | devuan:5.0) printf 'daedalus' ;;
-  *) printf '%s' "$2" ;;
-  esac
-}
-
-# CentOS publishes 10 as "10-Stream". Only a suffix after a dash counts, so asking for 4
-# never lands on 43.
-_lxc_catalog_suffixed_release() {
-  jq -r --arg os "${1,,}" --arg ver "$2" --arg arch "$3" --arg variant "$4" '
-    [ .products[]
-      | select(.arch == $arch and .variant == $variant)
-      | select((.os | ascii_downcase) == $os)
-      | select(.release | startswith($ver + "-")) | .release ] | unique | last // empty
-  ' "$5" 2>/dev/null
-}
-
-_lxc_catalog_path() {
-  local os="${1,,}" ver="$2" arch="$3" index="${4:?index path}"
-  local variant want path
-  for variant in $(_lxc_catalog_variants "$os"); do
-    want="$(_lxc_catalog_release_alias "$os" "$ver")"
-    [[ -z "$want" ]] && want="$(_lxc_catalog_default_release "$os" "$arch" "$variant" "$index")"
-    [[ -z "$want" ]] && continue
-    path=$(jq -r --arg os "$os" --arg ver "$want" --arg arch "$arch" --arg variant "$variant" '
-      .products | to_entries[]
-      | select(.value.arch == $arch and .value.variant == $variant)
-      | select((.value.os | ascii_downcase) == $os)
-      | select(.value.release == $ver or ((.value.aliases // "") | split(",") | index($os + "/" + $ver)))
-      | .value.versions | to_entries | sort_by(.key) | last | .value.items
-      | (.["root.tar.xz"].path // .["root.squashfs"].path // empty)
-    ' "$index" 2>/dev/null | head -1)
-    if [[ -n "$path" ]]; then
-      printf '%s' "$path"
-      return 0
-    fi
-    want="$(_lxc_catalog_suffixed_release "$os" "$want" "$arch" "$variant" "$index")"
-    [[ -z "$want" ]] && continue
-    path=$(jq -r --arg os "$os" --arg ver "$want" --arg arch "$arch" --arg variant "$variant" '
-      .products | to_entries[]
-      | select(.value.arch == $arch and .value.variant == $variant)
-      | select((.value.os | ascii_downcase) == $os)
-      | select(.value.release == $ver)
-      | .value.versions | to_entries | sort_by(.key) | last | .value.items
-      | (.["root.tar.xz"].path // .["root.squashfs"].path // empty)
-    ' "$index" 2>/dev/null | head -1)
-    if [[ -n "$path" ]]; then
-      printf '%s' "$path"
-      return 0
-    fi
-  done
-  return 1
-}
-
 create_lxc_container() {
   # ------------------------------------------------------------------------------
   # Optional verbose mode (debug tracing)
@@ -3394,136 +2995,11 @@ create_lxc_container() {
 
   ARCH="$(dpkg --print-architecture)"
 
-  # Downloads a linuxcontainers rootfs template to $1.
-  # Does Proxmox offer this OS/version/arch? Local first, then the catalog.
-  _pveam_offers_template() {
-    local search pattern list rc=0
-    search="${PCT_OSTYPE}-${PCT_OSVERSION:-}"
-    case "$PCT_OSTYPE" in
-    debian | ubuntu) pattern="-standard_" ;;
-    alpine | fedora | rocky | centos) pattern="-default_" ;;
-    *) pattern="" ;;
-    esac
-
-    list="$(_cs_bounded 30 pveam list "$TEMPLATE_STORAGE")" || rc=$?
-    if ((rc == 124)); then
-      msg_error "Template storage '$TEMPLATE_STORAGE' does not answer: 'pveam list $TEMPLATE_STORAGE' was still running after 30 s."
-      msg_custom "🔧" "${YW}" "Check it with 'pvesm status' (and 'zpool status' for ZFS), or pick another template storage in the advanced settings."
-      exit 217
-    fi
-    if awk -v s="$search" -v p="$pattern" -v a="$ARCH" \
-      '$1 ~ s && $1 ~ p && $1 ~ ("_" a "\\.(tar\\.zst|tar\\.xz|tar\\.gz)$") {found=1}
-       END {exit !found}' <<<"$list"; then
-      return 0
-    fi
-
-    _pveam_update >/dev/null 2>&1 || true
-    _pveam_available |
-      grep -E "_${ARCH}\.(tar\.zst|tar\.xz|tar\.gz)([[:space:]]|$)" |
-      awk '{print $2}' |
-      grep -qE "^${search}.*${pattern}"
-  }
-
-  # pct wants a rootfs tarball, and a few distros (Nixos) publish only a
-  # squashfs. Unpacking beside the destination rather than in /tmp keeps a
-  # multi-GB rootfs off the root filesystem, and xz -1 because this recompresses
-  # what upstream already compressed once -- speed beats a smaller cache file.
-  _lxc_squashfs_to_tarball() {
-    local url="$1" dest="$2" sqfs rootdir rc=0
-
-    command -v unsquashfs >/dev/null 2>&1 || {
-      $STD apt-get update
-      $STD apt-get install -y squashfs-tools || {
-        msg_error "squashfs-tools is required to unpack the ${PCT_OSTYPE} template"
-        return 1
-      }
-    }
-
-    sqfs="${dest%.tar.xz}.squashfs"
-    if ! curl -fsSL -o "$sqfs" "$url"; then
-      rm -f "$sqfs"
-      msg_error "Failed to download template from: $url"
-      return 1
-    fi
-
-    rootdir="$(mktemp -d "${dest%/*}/.unsquash.XXXXXX")" || {
-      rm -f "$sqfs"
-      msg_error "Cannot create unpack directory next to $dest"
-      return 1
-    }
-
-    if ! $STD unsquashfs -f -d "$rootdir" "$sqfs"; then
-      msg_error "Failed to unpack squashfs image"
-      rc=1
-    else
-      tar -C "$rootdir" -cf - . | xz -1 -T0 -c >"$dest"
-      if ((PIPESTATUS[0] != 0 || PIPESTATUS[1] != 0)); then
-        msg_error "Failed to repack squashfs image as a tarball"
-        rc=1
-      fi
-    fi
-
-    rm -rf "$rootdir" "$sqfs"
-    ((rc == 0)) || rm -f "$dest"
-    return "$rc"
-  }
-
-  # Only reached when pveam has nothing for this arch.
-  download_catalog_template() {
-    local dest="$1" url
-
-    mkdir -p "$(dirname "$dest")" || {
-      msg_error "Cannot create template dir."
-      exit 217
-    }
-
-    url="https://images.linuxcontainers.org/${CUSTOM_TEMPLATE_PATH}"
-
-    msg_info "Downloading ${PCT_OSTYPE^} ${CUSTOM_TEMPLATE_VARIANT} template (${ARCH})"
-    local patched="${dest%/*}/.${dest##*/}.patched"
-    (
-      flock -x 200
-      if [[ -f "$patched" ]] && [[ -s "$dest" ]] && xz -t "$dest" 2>/dev/null; then
-        exit 0
-      fi
-      if [[ "$url" == *.squashfs ]]; then
-        _lxc_squashfs_to_tarball "$url" "$dest" || exit 208
-      elif ! curl -fsSL -o "$dest" "$url"; then
-        msg_error "Failed to download template from: $url"
-        exit 208
-      fi
-      if ! tar -tJf "$dest" 2>/dev/null | grep -q '/etc/network/$'; then
-        fixdir=$(mktemp -d)
-        tmptar="${dest%.xz}"
-        mkdir -p "$fixdir/etc/network"
-        : >"$fixdir/etc/network/interfaces"
-        if xz -d -f "$dest" && tar -C "$fixdir" --append -f "$tmptar" ./etc/network && xz -1 -f "$tmptar"; then
-          rm -rf "$fixdir"
-        else
-          rm -rf "$fixdir" "$tmptar"
-          msg_error "Failed to patch template (missing /etc/network)"
-          exit 208
-        fi
-      fi
-      touch "$patched"
-    ) 200>"${dest}.lock"
-    local dl_rc=$?
-    if [[ $dl_rc -ne 0 ]]; then
-      exit "$dl_rc"
-    fi
-    msg_ok "Downloaded LXC template from linuxcontainers.org"
-  }
-
   download_template() {
-    local dest="${1:-$TEMPLATE_PATH}"
-    if [[ -n "$CUSTOM_TEMPLATE_PATH" ]]; then
-      download_catalog_template "$dest"
-    else
-      _pveam_download "$TEMPLATE_STORAGE" "$TEMPLATE" >>"${BUILD_LOG:-/dev/null}" 2>&1 || {
-        msg_error "Failed to download template '$TEMPLATE' to storage '$TEMPLATE_STORAGE'"
-        exit 222
-      }
-    fi
+    _pveam_download "$TEMPLATE_STORAGE" "$TEMPLATE" >>"${BUILD_LOG:-/dev/null}" 2>&1 || {
+      msg_error "Failed to download template '$TEMPLATE' to storage '$TEMPLATE_STORAGE'"
+      exit 222
+    }
   }
 
   # ------------------------------------------------------------------------------
@@ -3554,11 +3030,6 @@ create_lxc_container() {
     msg_ok "Reassigned to container ID $CTID"
   fi
 
-  # Report installation start to API early - captures failures in storage/template/create
-  post_to_api
-
-  # Transition to 'validation' — Proxmox-internal checks (storage, template, cluster)
-  post_progress_to_api "validation"
 
   # Storage capability check
   check_storage_support "rootdir" || {
@@ -3679,61 +3150,8 @@ create_lxc_container() {
   # ------------------------------------------------------------------------------
   # Template discovery & validation
   # ------------------------------------------------------------------------------
-  CUSTOM_TEMPLATE_VARIANT=""
-  CUSTOM_TEMPLATE_PATH=""
-
-  local _pveam_miss=""
-  msg_info "Looking up the ${PCT_OSTYPE} ${PCT_OSVERSION:-} template"
-  _pveam_offers_template || _pveam_miss=1
-  # Both paths open their own block next; a later msg_ok must not resume this one.
-  _MSG_BLOCKS=()
-  if [[ -n "$_pveam_miss" ]]; then
-    msg_info "No Proxmox template for ${PCT_OSTYPE} ${PCT_OSVERSION:-} on ${ARCH}, trying linuxcontainers.org"
-
-    _lxc_catalog_index="$(mktemp)"
-    if ! _lxc_catalog_fetch "$_lxc_catalog_index"; then
-      msg_warn "Could not reach the linuxcontainers.org image catalog"
-    elif ! CUSTOM_TEMPLATE_PATH=$(_lxc_catalog_path "$PCT_OSTYPE" "${PCT_OSVERSION:-}" "$ARCH" "$_lxc_catalog_index"); then
-      CUSTOM_TEMPLATE_PATH=""
-      msg_warn "linuxcontainers.org has no ${PCT_OSTYPE} ${PCT_OSVERSION:-latest} for ${ARCH}"
-    else
-      msg_ok "Using the linuxcontainers.org ${PCT_OSTYPE} ${PCT_OSVERSION:-} image"
-    fi
-    rm -f "$_lxc_catalog_index"
-  fi
-
-  # A catalog miss falls through to pveam rather than ending the run: asking for
-  # a version that does not exist is far more common than asking for a distro
-  # nobody publishes, and only the pveam path can offer what this host does have.
-  if [[ -n "$CUSTOM_TEMPLATE_PATH" ]]; then
-    CUSTOM_TEMPLATE_VARIANT=$(awk -F/ '{print $3}' <<<"$CUSTOM_TEMPLATE_PATH")
-    TEMPLATE="${PCT_OSTYPE}-${CUSTOM_TEMPLATE_VARIANT}-${ARCH}-rootfs.tar.xz"
-    TEMPLATE_SOURCE="custom-catalog"
-
-    # Resolve template path
-    TEMPLATE_PATH="$(pvesm path "${TEMPLATE_STORAGE}:vztmpl/${TEMPLATE}" 2>/dev/null || true)"
-    if [[ -z "$TEMPLATE_PATH" ]]; then
-      local _tpl_base
-      _tpl_base=$(awk -v s="$TEMPLATE_STORAGE" '
-        $0 ~ "^[^:]+:[[:space:]]*" s "$" {f=1; next}
-        f && /^[^[:space:]]/ {f=0}
-        f && $1 == "path" {print $2; exit}
-      ' /etc/pve/storage.cfg)
-      TEMPLATE_PATH="${_tpl_base:-/var/lib/vz}/template/cache/$TEMPLATE"
-    fi
-
-    # Download if missing, too small, or corrupt
-    if [[ ! -f "$TEMPLATE_PATH" ]]; then
-      download_catalog_template "$TEMPLATE_PATH"
-    elif _template_broken "$TEMPLATE_PATH"; then
-      msg_warn "Local template invalid - re-downloading."
-      rm -f "$TEMPLATE_PATH"
-      download_catalog_template "$TEMPLATE_PATH"
-    else
-      msg_ok "Template ${BL}$TEMPLATE${CL} (local)"
-    fi
-
-  else
+  # Restrict pilot to templates with Proxmox catalog digests.
+  {
     TEMPLATE_SEARCH="${PCT_OSTYPE}-${PCT_OSVERSION:-}"
     case "$PCT_OSTYPE" in
     debian | ubuntu) TEMPLATE_PATTERN="-standard_" ;;
@@ -3969,7 +3387,7 @@ create_lxc_container() {
       msg_error "Template $TEMPLATE not available in storage $TEMPLATE_STORAGE after download."
       exit 223
     fi
-  fi
+  }
 
   # ------------------------------------------------------------------------------
   # Create LXC Container
@@ -4033,7 +3451,7 @@ create_lxc_container() {
   }
 
   # pct's last line is the reason. The message used to name only the log file,
-  # which sent the user to read it and gave the telemetry nothing to count.
+
   _pct_create_reason() {
     local why
     why="$(grep -v '^[[:space:]]*$' "${LOGFILE:-/dev/null}" 2>/dev/null | tail -n 1 | sed -E 's/^unable to create CT [0-9]+ - //' | cut -c1-200)"
@@ -4154,11 +3572,7 @@ create_lxc_container() {
           if [[ ! -f "$LOCAL_TEMPLATE_PATH" ]]; then
             msg_ok "Trying local storage fallback"
             msg_info "Downloading template to local"
-            if [[ -n "$CUSTOM_TEMPLATE_PATH" ]]; then
-              download_catalog_template "$LOCAL_TEMPLATE_PATH"
-            else
-              _pveam_download local "$TEMPLATE" >>"${BUILD_LOG:-/dev/null}" 2>&1
-            fi
+            _pveam_download local "$TEMPLATE" >>"$LOGFILE" 2>&1 || exit 222
             msg_ok "Template downloaded to local"
           else
             msg_ok "Trying local storage fallback"
@@ -4341,147 +3755,18 @@ ct_attach_volume() {
 #   * Links to GitHub, Discussions, Issues
 #   * Ko-fi donation badge
 # - Restarts ping-instances.service if present (monitoring)
-# - Posts final "done" status to API telemetry
+
 # ------------------------------------------------------------------------------
 description() {
   IP=$(pct exec "$CTID" -- ip -4 addr show dev eth0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1 || true)
   [[ -n "$IP" ]] || IP=$(pct exec "$CTID" -- ip -6 addr show dev eth0 scope global 2>/dev/null | awk '/inet6 / {print $2}' | cut -d/ -f1 | head -n1 || true)
 
-  # Links follow the repository the script actually came from, which
-  # detect_repo_source() has already established. Hardcoding DevScripts sent
-  # every Incus container to a repository it has nothing to do with.
-  local repo_slug="${REPO_SLUG:-community-scripts/ProxmoxVE}"
-  local repo_url="https://github.com/${repo_slug}"
-  # NSAPP is the slug the website serves, and what menu.func and the update
-  # entrypoint already look the app up by. Dashing the spaces instead of
-  # dropping them pointed "Arch Linux" at /scripts/arch-linux, which 404s.
-  local script_slug
-  script_slug="${SCRIPT_SLUG:-${NSAPP:-$APP}}"
-  script_slug="$(printf '%s' "$script_slug" | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
-
-  # A script under test asks for feedback here too: the description shows in the
-  # Proxmox UI without entering the container and outlives the install output.
-  # Same elements as below, which are known to survive Proxmox's rendering.
-  # cs_testing_state() has already rejected anything but a plain https URL, so
-  # only an ampersand needs an entity.
-  local _testing_block=""
-  if [[ -n "${CS_TESTING_URL:-}" ]]; then
-    local _url_html="${CS_TESTING_URL//&/&amp;}"
-    # "Report feedback #2135" reads as a specific destination; a bare "Report
-    # feedback" reads as a form to fill in. Only when the URL ends in an issue
-    # or discussion number, which is the normal case.
-    local _label="Report%20feedback"
-    if [[ "$CS_TESTING_URL" =~ /(issues|discussions)/([0-9]+)$ ]]; then
-      _label="Report%20feedback%20%23${BASH_REMATCH[2]}"
-    fi
-    _testing_block=$(
-      cat <<EOF
-<div align='center'>
-  <p style='margin: 4px 0 12px 0;'>
-    <a href='${_url_html}' target='_blank' rel='noopener noreferrer'>
-      <img src='https://img.shields.io/badge/%E2%9A%A0%EF%B8%8F-TESTING%20BUILD-d97706' alt='Testing build' />
-    </a>
-  </p>
-
-  <p style='margin: 8px 16px; font-size: 13px;'>This script is still being tested.<br/>Without feedback it cannot be finished.</p>
-
-  <p style='margin: 12px 0;'>
-    <a href='${_url_html}' target='_blank' rel='noopener noreferrer'>
-      <img src='https://img.shields.io/badge/%F0%9F%92%AC-${_label}-2ea043' alt='Report feedback' />
-    </a>
-  </p>
-
-  <p style='margin: 8px 16px 16px 16px; font-size: 12px;'>Works, broken, or anything odd &mdash; one line is enough.</p>
-</div>
-EOF
-    )
-  fi
-
-  # Generate LXC Description
-  DESCRIPTION=$(
-    cat <<EOF
-${_testing_block}
-<div align='center'>
-  <a href='https://community-scripts.org' target='_blank' rel='noopener noreferrer'>
-    <img src='https://raw.githubusercontent.com/community-scripts/core/main/images/logo-description.png' alt='Community-Scripts' width='192' height='112' style='width:192px;height:112px;'/>
-  </a>
-
-  <h2 style='font-size: 24px; margin: 20px 0;'>${APP} LXC</h2>
-
-  <p style='margin: 16px 0;'>
-    <a href='https://community-scripts.org/donate' target='_blank' rel='noopener noreferrer'>
-      <img src='https://img.shields.io/badge/%E2%9D%A4%EF%B8%8F-Sponsoring%20%26%20Donations-FF5E5B' alt='Sponsoring and donations' />
-    </a>
-  </p>
-
-  <p style='margin: 12px 0;'>
-    <a href='https://community-scripts.org/scripts/${script_slug}' target='_blank' rel='noopener noreferrer'>
-      <img src='https://img.shields.io/badge/%F0%9F%93%A6-Open%20Script%20Page-00617f' alt='Open script page' />
-    </a>
-  </p>
-
-  <span style='margin: 0 10px;'>
-    <i class="fa fa-github fa-fw" style="color: #f5f5f5;"></i>
-    <a href='${repo_url}' target='_blank' rel='noopener noreferrer' style='text-decoration: none; color: #00617f;'>GitHub</a>
-  </span>
-  <span style='margin: 0 10px;'>
-    <i class="fa fa-comments fa-fw" style="color: #f5f5f5;"></i>
-    <a href='${repo_url}/discussions' target='_blank' rel='noopener noreferrer' style='text-decoration: none; color: #00617f;'>Discussions</a>
-  </span>
-  <span style='margin: 0 10px;'>
-    <i class="fa fa-exclamation-circle fa-fw" style="color: #f5f5f5;"></i>
-    <a href='${repo_url}/issues' target='_blank' rel='noopener noreferrer' style='text-decoration: none; color: #00617f;'>Issues</a>
-  </span>
-</div>
-EOF
-  )
+  DESCRIPTION=$(pxs_description "$APP")
   pct set "$CTID" -description "$DESCRIPTION" || msg_warn "Could not write the container notes in Proxmox; the container itself is fine"
-
-  # Last line of the run, where the user is still looking at the terminal.
-  if [[ -n "${CS_TESTING_URL:-}" ]]; then
-    msg_custom "🔗" "${YW}" "Testing build — please report back: ${CS_TESTING_URL}"
-  fi
-
   if [[ -f /etc/systemd/system/ping-instances.service ]]; then
     systemctl start ping-instances.service 2>/dev/null ||
       msg_warn "The monitoring service ping-instances would not start again (see: systemctl status ping-instances); the container itself is fine"
   fi
-
-  # Optional host-side post-install hook
-  # Path comes from var_post_install (default.vars / app.vars / advanced settings).
-  # Runs ON THE PROXMOX HOST after the container is up and configured.
-  # Exposed env vars: APP, NSAPP, CTID, IP, HN, STORAGE, BRG.
-  # Output (stdout/stderr) is captured to /var/log/community-scripts/post-install-<CTID>.log
-  if [[ -n "${var_post_install:-}" ]]; then
-    local _hook_log_dir="/var/log/community-scripts"
-    local _hook_log="${_hook_log_dir}/post-install-${CTID}.log"
-    mkdir -p "$_hook_log_dir" 2>/dev/null || true
-
-    if [[ ! -f "${var_post_install}" ]]; then
-      msg_error "Post-install hook not found on host: ${var_post_install}"
-      whiptail --backtitle "Proxmox VE Helper Scripts" \
-        --title "POST-INSTALL HOOK FAILED" \
-        --msgbox "The configured post-install hook was not found on the Proxmox host:\n\n${var_post_install}\n\nThe LXC was created successfully, but the hook did NOT run." 14 72 || true
-    else
-      msg_info "Running post-install hook: ${var_post_install}"
-      local _hook_rc=0
-      APP="$APP" NSAPP="${NSAPP:-}" CTID="$CTID" IP="$IP" HN="${HN:-}" \
-        STORAGE="${STORAGE:-}" BRG="${BRG:-}" \
-        bash "${var_post_install}" >"${_hook_log}" 2>&1 || _hook_rc=$?
-      if [[ $_hook_rc -eq 0 ]]; then
-        msg_ok "Post-install hook completed (log: ${_hook_log})"
-      else
-        msg_error "Post-install hook failed (rc=${_hook_rc}) – see ${_hook_log}"
-        local _hook_tail=""
-        _hook_tail="$(tail -n 15 "${_hook_log}" 2>/dev/null || true)"
-        whiptail --backtitle "Proxmox VE Helper Scripts" \
-          --title "POST-INSTALL HOOK FAILED" \
-          --msgbox "Hook exited with code ${_hook_rc}.\n\nScript: ${var_post_install}\nLog:    ${_hook_log}\n\n--- Last log lines ---\n${_hook_tail}\n\nThe LXC itself was created successfully." 22 78 || true
-      fi
-    fi
-  fi
-
-  post_update_to_api "done" "none"
 }
 
 # ==============================================================================
@@ -4494,7 +3779,7 @@ EOF
 # - Ensures INSTALL_LOG points to a readable file on the host
 # - If INSTALL_LOG points to a container path (e.g. /root/.install-*),
 #   tries to pull it from the container and create a combined log
-# - This allows get_error_text() to find actual error output for telemetry
+
 # - Uses timeout on pct pull to prevent hangs on dead/unresponsive containers
 # ------------------------------------------------------------------------------
 ensure_log_on_host() {
@@ -4549,12 +3834,12 @@ ensure_log_on_host() {
         rm -f "$temp_log"
       fi
     fi
-    # Also pull the structured error capture for the telemetry error trace
-    if [[ -z "${TELEMETRY_ERRINFO:-}" || ! -s "${TELEMETRY_ERRINFO:-}" ]]; then
+
+    if [[ -z "${PXS_ERRINFO:-}" || ! -s "${PXS_ERRINFO:-}" ]]; then
       local host_errinfo="/tmp/.errinfo-${SESSION_ID}"
       if ((has_ct)) && timeout 8 pct pull "$CTID" "/root/.install-${SESSION_ID}.log.errinfo" "$host_errinfo" 2>/dev/null && [[ -s "$host_errinfo" ]]; then
-        TELEMETRY_ERRINFO="$host_errinfo"
-        export TELEMETRY_ERRINFO
+        PXS_ERRINFO="$host_errinfo"
+        export PXS_ERRINFO
       fi
     fi
     if [[ -s "$host_combined" ]]; then
@@ -4566,23 +3851,19 @@ ensure_log_on_host() {
 # ------------------------------------------------------------------------------
 # api_exit_script()
 #
-# - Exit trap handler for reporting to API telemetry
-# - Captures exit code and reports to the telemetry service using centralized error descriptions
+
+
 # - Uses explain_exit_code() from api.func for consistent error messages
-# - ALWAYS sends telemetry FIRST before log collection to prevent pct pull
+
 #   hangs from blocking status updates (container may be dead/unresponsive)
 # - For non-zero exit codes: posts "failed" status
-# - For zero exit codes where post_update_to_api was never called:
+
 #   catches orphaned "installing" records (e.g., script exited cleanly
 #   but description() was never reached)
 # ------------------------------------------------------------------------------
 api_exit_script() {
   local exit_code=$?
   if [ $exit_code -ne 0 ]; then
-    # ALWAYS send telemetry FIRST - ensure status is reported even if
-    # ensure_log_on_host hangs (e.g. pct pull on dead container)
-    post_update_to_api "failed" "$exit_code" 2>/dev/null || true
-    # Best-effort log collection (non-critical after telemetry is sent)
     if declare -f ensure_log_on_host >/dev/null 2>&1; then
       ensure_log_on_host 2>/dev/null || true
     fi
@@ -4590,26 +3871,14 @@ api_exit_script() {
     if [[ "${CONTAINER_INSTALLING:-}" == "true" && -n "${CTID:-}" ]] && command -v pct &>/dev/null; then
       pct stop "$CTID" 2>/dev/null || true
     fi
-  elif [[ "${POST_TO_API_DONE:-}" == "true" && "${POST_UPDATE_DONE:-}" != "true" ]]; then
-    # Script exited with 0 but never sent a completion status: the user backed
-    # out somewhere (whiptail cancel etc.). Report as aborted - NOT success
-    # (the install never finished) and NOT failed (nothing actually broke).
-    post_update_to_api "aborted" "0"
   fi
 }
 
-# These traps report telemetry, so they belong to the host. EXIT was already
-# guarded; the others were not, and core/build.func sources this
-# file unconditionally -- including inside a container, where a ct script runs
-# again for an update. A Ctrl-C or any ERR during an update therefore posted a
-# failed record, typed lxc, indistinguishable from a failed install. Their pct
-# calls were dead weight in a container anyway.
-#
-# NOTE: never use `local` inside trap strings — traps do not run in a function scope.
+# Collect local logs on a host failure.
 if command -v pveversion >/dev/null 2>&1; then
   trap 'api_exit_script' EXIT
-  trap '_ec=$?; if [[ $_ec -ne 0 ]]; then post_update_to_api "failed" "$_ec" 2>/dev/null || true; if declare -f ensure_log_on_host &>/dev/null; then ensure_log_on_host 2>/dev/null || true; fi; fi' ERR
+  trap '_ec=$?; if [[ $_ec -ne 0 ]]; then ensure_log_on_host 2>/dev/null || true; fi' ERR
   # SIGHUP stays with on_hangup (core/error_handler.func): a closed console is not an abort.
-  trap 'post_update_to_api "failed" "130" 2>/dev/null || true; if [[ -n "${CTID:-}" ]] && command -v pct &>/dev/null; then pct stop "$CTID" 2>/dev/null || true; fi; exit 130' SIGINT
-  trap 'post_update_to_api "failed" "143" 2>/dev/null || true; if [[ -n "${CTID:-}" ]] && command -v pct &>/dev/null; then pct stop "$CTID" 2>/dev/null || true; fi; exit 143' SIGTERM
+  trap 'exit 130' SIGINT
+  trap 'exit 143' SIGTERM
 fi

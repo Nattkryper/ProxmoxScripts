@@ -1,8 +1,27 @@
 {
   "schema_version": 1,
   "observed_on": "2026-12-12",
-  "status": "investigation-only",
-  "imports": [],
+  "status": "experimental-local",
+  "imports": [
+    {
+      "repository": "https://github.com/community-scripts/ProxmoxVE",
+      "commit": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+      "tree": "bc3879d4d72c20fcd8c18a67a032793b101a3bff",
+      "prefix": "",
+      "inventory": "upstream/files.json",
+      "pristine_commit": "623063f9b510cac1a5a5492df652af78379733a8",
+      "selection": "Only the listed blobs. Excludes workflows and all other paths."
+    },
+    {
+      "repository": "https://github.com/community-scripts/core",
+      "commit": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854",
+      "tree": "bfe87a18281db02c7dde143ed1eded615bd718d7",
+      "prefix": "vendor/core/",
+      "inventory": "upstream/files.json",
+      "pristine_commit": "623063f9b510cac1a5a5492df652af78379733a8",
+      "selection": "Only the listed blobs. Excludes workflows and all other paths."
+    }
+  ],
   "approved_releases": [],
   "observed_sources": [
     {

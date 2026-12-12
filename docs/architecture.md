@@ -1,5 +1,7 @@
 # Installation architecture and proposed downstream design
 
+> Historical upstream investigation. See [pilot status and downstream differences](pilot.md) for current behavior.
+
 **Phase 1 · 12 December 2026 · static investigation only**
 
 Use one reviewed archive with two local roots. Upstream already separates application logic from the engine. That separation is useful. The risk comes from independently resolving each root at runtime, including inside a guest and on a later update.

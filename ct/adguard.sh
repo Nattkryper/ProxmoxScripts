@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+[[ ${PXS_MODE:-} == adguard || ${PXS_MODE:-} == update-adguard ]] || exit 115
+source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+_cs_source_func core/build.func
 # Copyright (c) 2021-2026 tteck
 # Author: tteck (tteckster)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
@@ -46,7 +47,23 @@ update_alpine() {
   msg_ok "Updated Alpine Packages"
 
   msg_info "Updating AdGuard Home"
-  $STD /opt/AdGuardHome/AdGuardHome --update
+  source "$PXS_ROOT/install/adguard.func" || exit 115
+  local version
+  version=$(/opt/AdGuardHome/AdGuardHome --version) || exit 1
+  [[ $version =~ v([0-9]+\.[0-9]+\.[0-9]+)([[:space:]]|$) ]] || exit 115
+  version=${BASH_REMATCH[1]}
+  if [[ $version != "$ADGUARD_VERSION" ]]; then
+    [[ $(printf '%s\n' "$version" "$ADGUARD_VERSION" | sort -V | tail -1) == "$ADGUARD_VERSION" ]] ||
+      { msg_error "Refusing to downgrade AdGuard Home"; exit 115; }
+    (
+      tmp=$(mktemp -d) || exit 1
+      trap 'rm -rf -- "$tmp"' EXIT
+      install_adguard_binary "$tmp" || exit 115
+      cp "$tmp/AdGuardHome/AdGuardHome" /opt/AdGuardHome/.verified-binary &&
+        chmod 0755 /opt/AdGuardHome/.verified-binary &&
+        mv -f /opt/AdGuardHome/.verified-binary /opt/AdGuardHome/AdGuardHome
+    ) || exit 115
+  fi
   msg_ok "Updated AdGuard Home"
 
   msg_info "Restarting AdGuard Home"

@@ -13,119 +13,6 @@
 [[ -n "${_BUILD_UI_MENU_LOADED:-}" ]] && return 0
 _BUILD_UI_MENU_LOADED=1
 
-# ==============================================================================
-# SECTION 7: USER INTERFACE & DIAGNOSTICS
-# ==============================================================================
-
-# ------------------------------------------------------------------------------
-# diagnostics_check()
-#
-# - Ensures diagnostics config file exists at /usr/local/community-scripts/diagnostics
-# - Asks user whether to send anonymous diagnostic data
-# - Saves DIAGNOSTICS=yes/no in the config file
-# - Creates file if missing with default DIAGNOSTICS=yes
-# - Reads current diagnostics setting from file
-# - Sets global DIAGNOSTICS variable for API telemetry opt-in/out
-# ------------------------------------------------------------------------------
-diagnostics_check() {
-  # DevScripts always report; its own notice replaces the opt-in question.
-  declare -f devscripts_telemetry >/dev/null 2>&1 && devscripts_telemetry && return 0
-
-  local _cs_dir _diag_file
-  _cs_dir="$(declare -f community_scripts_dir >/dev/null 2>&1 && community_scripts_dir || echo /usr/local/community-scripts)"
-  _diag_file="${_cs_dir}/diagnostics"
-  if ! [ -d "$_cs_dir" ]; then
-    mkdir -p "$_cs_dir"
-  fi
-
-  if ! [ -f "$_diag_file" ]; then
-    if (whiptail --backtitle "Proxmox VE Helper Scripts" --title "DIAGNOSTICS" --yesno "Send Diagnostics of LXC Installation?\n\n(This only transmits data without user data, just RAM, CPU, LXC name, ...)" 10 58); then
-      cat <<EOF >"$_diag_file"
-DIAGNOSTICS=yes
-
-#This file is used to store the diagnostics settings for the Community-Scripts API.
-#https://github.com/community-scripts/ProxmoxVE/discussions/1836
-#Your diagnostics will be sent to the Community-Scripts API for troubleshooting/statistical purposes.
-#You can review the data at https://community-scripts.org/analytics
-#If you do not wish to send diagnostics, please set the variable 'DIAGNOSTICS' to "no" in ${_diag_file}, or use the menue.
-#This will disable the diagnostics feature.
-#To send diagnostics, set the variable 'DIAGNOSTICS' to "yes" in ${_diag_file}, or use the menue.
-#This will enable the diagnostics feature.
-#The following information will be sent:
-#"disk_size"
-#"core_count"
-#"ram_size"
-#"os_type"
-#"os_version"
-#"nsapp"
-#"method"
-#"pve_version"
-#"status"
-#If you have any concerns, please review the source code at core/core/build.func
-EOF
-      DIAGNOSTICS="yes"
-    else
-      cat <<EOF >"$_diag_file"
-DIAGNOSTICS=no
-
-#This file is used to store the diagnostics settings for the Community-Scripts API.
-#https://github.com/community-scripts/ProxmoxVE/discussions/1836
-#Your diagnostics will be sent to the Community-Scripts API for troubleshooting/statistical purposes.
-#You can review the data at https://community-scripts.org/analytics
-#If you do not wish to send diagnostics, please set the variable 'DIAGNOSTICS' to "no" in ${_diag_file}, or use the menue.
-#This will disable the diagnostics feature.
-#To send diagnostics, set the variable 'DIAGNOSTICS' to "yes" in ${_diag_file}, or use the menue.
-#This will enable the diagnostics feature.
-#The following information will be sent:
-#"disk_size"
-#"core_count"
-#"ram_size"
-#"os_type"
-#"os_version"
-#"nsapp"
-#"method"
-#"pve_version"
-#"status"
-#If you have any concerns, please review the source code at core/core/build.func
-EOF
-      DIAGNOSTICS="no"
-    fi
-  else
-    DIAGNOSTICS=$(awk -F '=' '/^DIAGNOSTICS/ {print $2}' "$_diag_file")
-
-  fi
-}
-
-diagnostics_menu() {
-  if [[ "${REPO_SOURCE:-}" == "DevScripts" ]]; then
-    whiptail --backtitle "Proxmox VE Helper Scripts" --title "DIAGNOSTIC SETTINGS"       --msgbox "Telemetry is always on for DevScripts, which are testing builds.
-
-This setting applies to ProxmoxVE scripts only." 10 58
-    return
-  fi
-  local _diag_file
-  _diag_file="$(declare -f community_scripts_dir >/dev/null 2>&1 && community_scripts_dir || echo /usr/local/community-scripts)/diagnostics"
-  if [ "${DIAGNOSTICS:-no}" = "yes" ]; then
-    if whiptail --backtitle "Proxmox VE Helper Scripts" \
-      --title "DIAGNOSTIC SETTINGS" \
-      --yesno "Send Diagnostics?\n\nCurrent: ${DIAGNOSTICS}" 10 58 \
-      --yes-button "No" --no-button "Back"; then
-      DIAGNOSTICS="no"
-      sed -i 's/^DIAGNOSTICS=.*/DIAGNOSTICS=no/' "$_diag_file"
-      whiptail --msgbox "Diagnostics set to ${DIAGNOSTICS}." 8 58
-    fi
-  else
-    if whiptail --backtitle "Proxmox VE Helper Scripts" \
-      --title "DIAGNOSTIC SETTINGS" \
-      --yesno "Send Diagnostics?\n\nCurrent: ${DIAGNOSTICS}" 10 58 \
-      --yes-button "Yes" --no-button "Back"; then
-      DIAGNOSTICS="yes"
-      sed -i 's/^DIAGNOSTICS=.*/DIAGNOSTICS=yes/' "$_diag_file"
-      whiptail --msgbox "Diagnostics set to ${DIAGNOSTICS}." 8 58
-    fi
-  fi
-}
-
 # ------------------------------------------------------------------------------
 # echo_default()
 #
@@ -220,7 +107,6 @@ install_script() {
   ssh_check
   maxkeys_check
   storage_content_check
-  diagnostics_check
 
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active -q ping-instances.service; then
     systemctl -q stop ping-instances.service
@@ -401,7 +287,6 @@ edit_default_storage() {
 settings_menu() {
   while true; do
     local settings_items=(
-      "1" "Manage API-Diagnostic Setting"
       "2" "Edit Default.vars"
       "3" "Configure dev mode"
     )
@@ -421,7 +306,6 @@ settings_menu() {
       3>&1 1>&2 2>&3) || exit_script
 
     case "$choice" in
-    1) diagnostics_menu ;;
     2) nano "$(declare -f community_scripts_dir >/dev/null 2>&1 && community_scripts_dir || echo /usr/local/community-scripts)/default.vars" ;;
     3) dev_mode_menu ;;
     4)
@@ -708,7 +592,6 @@ msg_menu() {
   done
 
   local default_tag="${tags[0]}"
-  local count=${#tags[@]}
 
   # Silent mode: return default immediately
   if [[ -n "${PHS_SILENT+x}" ]] && [[ "${PHS_SILENT}" == "1" ]]; then
@@ -747,118 +630,11 @@ msg_menu() {
   return 0
 }
 
-run_addon_updates() {
-  shopt -s nullglob
-  local addons=(/usr/local/bin/update_*)
-  local a name ans
-  shopt -u nullglob
-
-  ((${#addons[@]} == 0)) && return 0
-
-  if [[ "${PHS_SILENT:-0}" == "1" ]]; then
-    msg_custom "ℹ️" "${YW}" "Detected ${#addons[@]} addon update script(s) - skipping (PHS_SILENT)"
-    return 0
-  fi
-
-  echo
-  echo -e "${INFO}${YW} Detected installed addon update script(s):${CL}"
-  for a in "${addons[@]}"; do
-    echo -e "${TAB}- ${a##*/update_}"
-  done
-  echo
-
-  for a in "${addons[@]}"; do
-    name="${a##*/update_}"
-    printf 'Do you also want to update addon "%s"? (y/N) [60s]: ' "$name"
-    ans=""
-    if read -r -t 60 ans </dev/tty; then :; else echo; fi
-    case "${ans,,}" in
-    y | yes)
-      bash "$a" || msg_warn "Addon update for $name failed (rc=$?)"
-      ;;
-    *)
-      msg_custom "ℹ️" "${YW}" "Skipped addon: $name"
-      ;;
-    esac
-  done
-}
-
+# Local release policy. No live status or add-on script discovery.
 runtime_script_status_guard() {
-  local mode="${1:-}"
-  local script_slug="${SCRIPT_SLUG:-${NSAPP:-}}"
-  script_slug="$(echo "$script_slug" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')"
-  [[ -z "$script_slug" ]] && return 0
-
-  local api_url="https://db.community-scripts.org/api/collections/script_scripts/records?filter=(slug='${script_slug}')&perPage=1&fields=slug,is_disabled,is_deleted,disable_message,deleted_message,pinned_version,pin_reason"
-  local response
-  if ! response=$(curl -fsSL --connect-timeout 2 --max-time 3 "$api_url" 2>/dev/null); then
-    msg_warn "Script status check is unavailable. Continuing without status verification."
-    return 0
-  fi
-
-  local is_deleted is_disabled deleted_message disable_message pinned_version pin_reason info_url
-  if printf '%s' "$response" | grep -qE '"items":[[:space:]]*\[[[:space:]]*\]'; then
-    return 0
-  fi
-
-  # PocketBase returns a flat, fixed-field JSON blob; sed is enough here (no jq needed).
-  is_deleted=$(printf '%s' "$response" | sed -n 's/.*"is_deleted"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p' | head -1)
-  is_disabled=$(printf '%s' "$response" | sed -n 's/.*"is_disabled"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p' | head -1)
-  deleted_message=$(printf '%s' "$response" | sed -n 's/.*"deleted_message"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
-  disable_message=$(printf '%s' "$response" | sed -n 's/.*"disable_message"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
-  pinned_version=$(printf '%s' "$response" | sed -n 's/.*"pinned_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
-  pin_reason=$(printf '%s' "$response" | sed -n 's/.*"pin_reason"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
-  is_deleted=${is_deleted:-false}
-  is_disabled=${is_disabled:-false}
-  info_url="https://community-scripts.org/scripts/${script_slug}"
-
-  if [[ "$is_deleted" == "true" ]]; then
-    msg_error "This script is no longer available in community-scripts."
-    [[ -n "$deleted_message" ]] && msg_error "$deleted_message"
-    [[ -z "$deleted_message" ]] && msg_error "This script was removed and cannot be installed or updated."
-    msg_warn "More info: ${info_url}"
-    return 1
-  fi
-
-  if [[ "$is_disabled" == "true" ]]; then
-    case "${var_ignore_disable:-}" in
-    1 | yes | true | on)
-      msg_warn "This script is currently disabled in community-scripts."
-      [[ -n "$disable_message" ]] && msg_warn "$disable_message"
-      msg_warn "Bypassing disable status via var_ignore_disable — continuing at your own risk."
-      msg_warn "More info: ${info_url}"
-      return 0
-      ;;
-    esac
-
-    msg_error "This script is currently disabled in community-scripts."
-    [[ -n "$disable_message" ]] && msg_error "$disable_message"
-    [[ -z "$disable_message" ]] && msg_error "Updates and installs are temporarily disabled for this script."
-    msg_warn "More info: ${info_url}"
-    return 1
-  fi
-
-  if [[ "$mode" == "update" && -n "$pinned_version" && -n "${NSAPP:-}" ]]; then
-    local current_file="$HOME/.${NSAPP}"
-    if [[ -f "$current_file" ]]; then
-      local installed pinned_clean installed_clean
-      installed="$(<"$current_file")"
-      pinned_clean="$pinned_version"
-      installed_clean="$installed"
-      [[ "$pinned_clean" =~ ^v[0-9] ]] && pinned_clean="${pinned_clean:1}"
-      [[ "$installed_clean" =~ ^v[0-9] ]] && installed_clean="${installed_clean:1}"
-      if [[ "$installed_clean" == "$pinned_clean" ]]; then
-        if [[ -n "$pin_reason" ]]; then
-          msg_custom "ℹ️" "${YW}" "You are already on the pinned version (${pinned_version}). ${pin_reason}"
-        else
-          msg_custom "ℹ️" "${YW}" "You are already on the pinned version (${pinned_version}). No newer update is offered intentionally — please do not open an issue unless you see an actual error."
-        fi
-        msg_custom "ℹ️" "${YW}" "More info: ${info_url}"
-      fi
-    fi
-  fi
-
-  return 0
+  [[ $NSAPP == adguard && ${var_install:-} == adguard-install ]] || return 1
+  [[ $1 == install && $PXS_MODE == adguard ]] ||
+    [[ $1 == update && $PXS_MODE == update-adguard ]]
 }
 check_container_os_guard() {
   local rec_os="${var_os:-}" rec_ver="${var_version:-}"
@@ -942,217 +718,17 @@ check_container_os_guard() {
   msg_error "${remediation} — or bypass this check (may break, no support) with: echo \"${rec_os} ${rec_ver}\" > ${ignore_file}"
   return 1
 }
-# Breaking-change advisory guard. Before an update touches anything, ask
-# community-scripts whether an ACTIVE breaking change affects this script and, if
-# so, surface it — most importantly the pull request to read — before any update
-# work begins. This is the shell-side counterpart of the on-site banner: both
-# read the same advisories from the same API (its TTL decides "active"), so a
-# container update warns about exactly what the website shows.
-#
-# It mirrors runtime_script_status_guard on purpose: the same slug derivation and
-# the same fail-open behaviour when the check is unreachable — an update must
-# never be blocked by our own API being down. The difference is that a hit is
-# usually not fatal. The point is to inform and let the operator decide,
-# defaulting in interactive use to "cancel and review the PR first".
-#
-# Two refinements on top of a plain warning:
-#   * Per-container memory. Each advisory the operator proceeds past is recorded
-#     by PR number in a local ledger (/usr/local/community-scripts/
-#     breaking-changes.seen). A still-active (within-TTL) advisory is shown once;
-#     a later update in the same 30-day window is not nagged about it again. Only
-#     an advisory this container has not yet handled is surfaced.
-#   * Blocking advisories. An advisory the PR author marked action="block" is not
-#     a warning but a stop: interactively it offers no one-keypress Continue, and
-#     unattended it aborts the update. var_force_breaking_update=1 is the explicit
-#     escape hatch (distinct from var_ignore_breaking_changes, which mutes the
-#     check entirely). This is the one case where a reachable hit is fatal — never
-#     an unreachable one, so a flaky API still can't wedge a fleet.
-check_breaking_change_guard() {
-  local script_slug="${SCRIPT_SLUG:-${NSAPP:-}}"
-  script_slug="$(echo "$script_slug" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')"
-  [[ -z "$script_slug" ]] && return 0
-
-  # Opt-out for unattended fleets that have already accounted for advisories.
-  case "${var_ignore_breaking_changes:-}" in
-  1 | yes | true | on) return 0 ;;
-  esac
-
-  local api_url="https://community-scripts.org/api/breaking-changes?slug=${script_slug}"
-  local response
-  if ! response=$(curl -fsSL --connect-timeout 2 --max-time 4 "$api_url" 2>/dev/null); then
-    # Fail open: never block an update because the advisory check was unreachable.
-    return 0
-  fi
-
-  # Empty array -> no active breaking change for this script.
-  if [[ -z "$response" ]] || printf '%s' "$response" | grep -qE '^[[:space:]]*\[[[:space:]]*\][[:space:]]*$'; then
-    return 0
-  fi
-
-  # One JSON object per line so each advisory parses independently. Title and
-  # summary are anchored on their neighbouring keys, so an embedded quote in a
-  # PR title cannot truncate them. No jq: not present on a bare PVE host.
-  local objects
-  objects="$(printf '%s' "$response" | sed 's/},[[:space:]]*{/}\n{/g')"
-
-  local seen_file="/usr/local/community-scripts/breaking-changes.seen"
-  local details="" first_pr_url="" count=0 obj new_prs="" blocking=0
-  while IFS= read -r obj; do
-    [[ -z "$obj" ]] && continue
-    local pr_url pr_number pr_title summary severity merged_at action steps_raw
-    pr_url=$(printf '%s' "$obj" | sed -n 's/.*"pr_url":"\([^"]*\)".*/\1/p')
-    pr_number=$(printf '%s' "$obj" | sed -n 's/.*"pr_number":\([0-9]*\).*/\1/p')
-    pr_title=$(printf '%s' "$obj" | sed -n 's/.*"pr_title":"\(.*\)","summary".*/\1/p')
-    summary=$(printf '%s' "$obj" | sed -n 's/.*"summary":"\(.*\)","severity".*/\1/p')
-    severity=$(printf '%s' "$obj" | sed -n 's/.*"severity":"\([^"]*\)".*/\1/p')
-    merged_at=$(printf '%s' "$obj" | sed -n 's/.*"merged_at":"\([^"]*\)".*/\1/p')
-    action=$(printf '%s' "$obj" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
-    # pre_update_steps is a JSON string array; capture what's between the [ ].
-    steps_raw=$(printf '%s' "$obj" | sed -n 's/.*"pre_update_steps":\[\([^]]*\)\].*/\1/p')
-    # Un-escape the JSON string escapes that appear in human text.
-    pr_title=${pr_title//\\\"/\"}
-    pr_title=${pr_title//\\\//\/}
-    summary=${summary//\\\"/\"}
-    summary=${summary//\\\//\/}
-    merged_at=${merged_at%%[T ]*} # date only
-
-    # Skip advisories this container has already been shown and proceeded past
-    # (recorded by PR number). This is what stops a within-TTL advisory from
-    # re-warning on every update in its 30-day window once it has been handled.
-    if [[ -n "$pr_number" ]] && [[ -f "$seen_file" ]] &&
-      grep -qxF "$pr_number" "$seen_file" 2>/dev/null; then
-      continue
-    fi
-
-    count=$((count + 1))
-    [[ -z "$first_pr_url" ]] && first_pr_url="$pr_url"
-    [[ -n "$pr_number" ]] && new_prs+=" $pr_number"
-    [[ "$action" == "block" ]] && blocking=1
-
-    local headline="${summary:-${pr_title:-Breaking change}}"
-    [[ -n "$severity" ]] && headline+=" [${severity}]"
-    [[ "$action" == "block" ]] && headline+=" [BLOCKS UPDATE]"
-    details+="• ${headline}\n"
-    if [[ -n "$pr_number" ]]; then
-      details+="    PR #${pr_number}: ${pr_title}\n"
-    elif [[ -n "$pr_title" ]]; then
-      details+="    ${pr_title}\n"
-    fi
-    [[ -n "$pr_url" ]] && details+="    Review: ${pr_url}\n"
-    [[ -n "$merged_at" ]] && details+="    Merged: ${merged_at}\n"
-    if [[ -n "$steps_raw" ]]; then
-      details+="    Before updating:\n"
-      local step steps_lines
-      steps_lines="$(printf '%s' "$steps_raw" | sed 's/","/\n/g')"
-      while IFS= read -r step; do
-        step=${step#\"}
-        step=${step%\"}
-        step=${step//\\\"/\"}
-        step=${step//\\\//\/}
-        [[ -n "$step" ]] && details+="      - ${step}\n"
-      done <<<"$steps_lines"
-    fi
-    details+="\n"
-  done <<<"$objects"
-
-  [[ "$count" -eq 0 ]] && return 0
-
-  local plural=""
-  [[ "$count" -ne 1 ]] && plural="s"
-
-  # Explicit, deliberate override: proceed even past a blocking advisory. Meant
-  # for an operator who has read the PR, or an unattended fleet that has already
-  # accounted for it. Distinct from var_ignore_breaking_changes (which mutes the
-  # check entirely) — this still shows the advisory, it just doesn't stop.
-  local force=0
-  case "${var_force_breaking_update:-}" in
-  1 | yes | true | on) force=1 ;;
-  esac
-
-  local proceed=0
-
-  # Interactive: stop and require an explicit choice.
-  if [[ "${PHS_SILENT:-0}" != "1" ]] && command -v whiptail &>/dev/null && [ -t 0 ] && [[ "$TERM" != "dumb" ]]; then
-    local body
-    body="${count} active breaking change${plural} may affect this update of ${APP:-$script_slug}.\n\n"
-    body+="${details}"
-    if [[ "$blocking" -eq 1 ]] && [[ "$force" -ne 1 ]]; then
-      # A blocking advisory: no one-keypress "Continue". Inform and stop.
-      body+="This update is BLOCKED until you address the change above.\n"
-      body+="Read the pull request${plural}, then re-run once ready. To override on\n"
-      body+="an unattended host, set var_force_breaking_update=1."
-      whiptail --backtitle "Proxmox VE Helper Scripts" \
-        --title "⛔ BREAKING CHANGE BLOCKS UPDATE — ${APP:-$script_slug}" \
-        --msgbox "$(printf '%b' "$body")" 22 78
-      msg_error "Update blocked by a breaking change — review ${first_pr_url:-the PR} and re-run. Override with var_force_breaking_update=1."
-      proceed=0
-    else
-      body+="Read the pull request${plural} above before updating.\n\nContinue with the update anyway?"
-      if whiptail --backtitle "Proxmox VE Helper Scripts" \
-        --title "⚠ BREAKING CHANGE — ${APP:-$script_slug}" \
-        --yesno "$(printf '%b' "$body")" 22 78 --defaultno \
-        --yes-button "Continue" --no-button "Cancel & review" 3>&1 1>&2 2>&3; then
-        msg_warn "Continuing update of ${APP:-$script_slug} despite an active breaking change — review ${first_pr_url:-the PR} if you have not."
-        proceed=1
-      else
-        msg_error "Update cancelled — review the breaking change first: ${first_pr_url:-https://community-scripts.org/scripts/${script_slug}}"
-        proceed=0
-      fi
-    fi
-  else
-    # Non-interactive / silent: can't prompt without hanging an unattended run, so
-    # warn loudly. A blocking advisory still aborts (unless forced); a plain one
-    # continues. var_ignore_breaking_changes already skips this entirely.
-    msg_warn "Breaking change advisory for ${APP:-$script_slug} — ${count} active:"
-    printf '%b' "$details" | while IFS= read -r l; do
-      [[ -n "$l" ]] && msg_warn "  $l"
-    done
-    if [[ "$blocking" -eq 1 ]] && [[ "$force" -ne 1 ]]; then
-      msg_error "Update blocked by a breaking change. Review the PR, then re-run. Override with var_force_breaking_update=1."
-      proceed=0
-    else
-      msg_warn "Review the pull request before relying on this update."
-      proceed=1
-    fi
-  fi
-
-  if [[ "$proceed" -eq 1 ]]; then
-    # Record the advisories we showed so a re-update inside the TTL window isn't
-    # nagged about them again. Done on proceed rather than after a verified
-    # update because most ct scripts exit inside update_script and never return
-    # here — and by this point the operator has seen and accepted the change.
-    if [[ -n "$new_prs" ]]; then
-      mkdir -p /usr/local/community-scripts 2>/dev/null
-      local n
-      for n in $new_prs; do
-        grep -qxF "$n" "$seen_file" 2>/dev/null || echo "$n" >>"$seen_file"
-      done
-    fi
-    return 0
-  fi
-  return 1
-}
-
-# The update path, shared by the three branches of start() that reach it.
-# exit, not return: returning continues into the ct script's host-only tail.
-# Most ct scripts exit inside update_script, so the call after it is
-# unreachable for them; cleanup and MOTD therefore run from on_exit.
 _cs_run_update() {
-  ensure_profile_loaded
-  ensure_recorded_toolchains
   get_lxc_ip
-  migrate_update_entrypoint
   # Installs before this one emptied root's password.
   if disable_empty_root_password; then
     msg_warn "root had an empty password, which every login accepted. It is closed now; run 'passwd root' if you sign in as root."
   fi
-  runtime_script_status_guard update || exit 0
+  runtime_script_status_guard update || exit 115
   check_container_os_guard || exit 0
-  check_breaking_change_guard || exit 0
   apt_conffile_guard
   _CS_UPDATE_CLEANUP=1
   update_script
-  run_addon_updates
   exit 0
 }
 
@@ -1177,11 +753,6 @@ _cs_ask_update_mode() {
 }
 
 start() {
-  # Through the resolver, not a bare curl: this way a local checkout and the
-  # prefetched copy are used. Hardcoding the URL here meant tools.func and its
-  # five parts were six network requests between the header and the menu,
-  # every run, whatever else had already been fetched.
-  _cs_source_func "lib/tools.func"
 
   # Every branch after the first updates the system it is running on. Missing
   # pveversion used to be taken as proof of being inside a container, but an
@@ -1192,13 +763,12 @@ start() {
   declare -f detect_lxc_platform >/dev/null 2>&1 && _cs_platform="$(detect_lxc_platform)"
 
   if command -v pveversion >/dev/null 2>&1; then
-    runtime_script_status_guard install || exit 0
+    runtime_script_status_guard install || exit 115
     install_script || return 0
     return 0
   elif [[ "$_cs_platform" == "pve" || "$_cs_platform" == "incus" ]]; then
     msg_error "This is a ${_cs_platform} host, not a container - refusing to update it"
     msg_custom "ℹ️" "${YW}" "The engine could not load the ${_cs_platform} backend, so ${APP:-this script} never got to the create path"
-    msg_custom "ℹ️" "${YW}" "Retry with: LXC_PLATFORM=${_cs_platform} bash -c \"\$(curl -fsSL <script-url>)\""
     exit 1
   elif [ ! -z ${PHS_SILENT+x} ] && [[ "${PHS_SILENT}" == "1" ]]; then
     VERBOSE="no"

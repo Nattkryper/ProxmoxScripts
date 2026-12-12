@@ -1,5 +1,7 @@
 # Network, privacy and redistribution review
 
+> Historical upstream investigation. See [pilot status and downstream differences](pilot.md) for current behavior.
+
 **Verified from source unless marked as a proposal or open question.** P and C refer to the [exact application and core snapshots](architecture.md). The [source index](source-index.md) lists matching lines for each file examined. Nothing here authorizes a download by a production installer.
 
 ## Licensing and provenance

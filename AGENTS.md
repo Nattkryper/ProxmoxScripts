@@ -4,13 +4,14 @@
 
 Maintain an independent, privacy-focused downstream of Community Scripts. Modify as little as possible. Control as much as possible. Preserve the real upstream engine and operator experience.
 
-* Phase 1 permits research and local documentation only. Until the owner approves the next scope, do not initialize Git, commit, push, import implementation code, run upstream scripts, enable workflows, publish or change any Proxmox system. Treat approval for one action as scoped to that action.
+* The owner approved the documentation and experimental three-application pilot for GitHub. Keep changes within the requested scope. Obtain explicit authorization before publishing releases, enabling automation or modifying a server. Approval of this pilot does not extend to future pushes.
+* Read [the pilot report](docs/pilot.md) for current scope, offline tests and open issues. Treat the Phase 1 source traces as historical evidence.
 * Keep all production releases subject to explicit owner approval of the exact candidate and test evidence. Never auto-merge upstream or execute imported CI. Real tests require an authorized, isolated, disposable Proxmox environment.
 * Read [architecture](docs/architecture.md), [dependency review](docs/dependencies.md), [roadmap](docs/roadmap.md) and [manifest](upstream/manifest.json) before changes. Distinguish observed pins from imported code and releasable artifacts.
 
 ## Change discipline
 
-* Keep original `ct/`, `install/`, `vm/`, `tools/` and `turnkey/` paths wherever practical. Vendor the paired engine once under `vendor/core/` if the design is approved. Prefer shared upstream functions and small, reviewable patches. Avoid redesigns, wholesale formatting, unrelated fixes and copied frameworks.
+* Keep original `ct/`, `install/`, `vm/`, `tools/` and `turnkey/` paths wherever practical. Vendor the paired engine once under `vendor/core/`. Prefer shared upstream functions and small, reviewable patches. Avoid redesigns, wholesale formatting, unrelated fixes and copied frameworks.
 * Preserve menu appearance and navigation, defaults, advanced and saved settings, validation, storage, networking, privilege options, hardware support, checks, error handling, local logs and troubleshooting. Record any necessary change and test its impact.
 * Record both exact upstream commits, trees, selected paths, exclusions and file integrity evidence. Preserve original headers, attribution and license files in source and release payloads. Resolve exceptions before redistributing. Keep pristine import history separate from downstream patches.
 * Review upstream updates on an isolated candidate branch. Compare both upstream ranges and the downstream changes. Re-evaluate every changed dependency and affected test. Never use blind URL replacement or assume a clean merge preserves safety.

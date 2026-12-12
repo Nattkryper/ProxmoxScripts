@@ -11,7 +11,6 @@
 # execution helpers used throughout the Community-Scripts ecosystem.
 #
 # Usage:
-#   source <(curl -fsSL https://raw.githubusercontent.com/community-scripts/core/main/core/core.func)
 #   load_functions
 #
 # ==============================================================================
@@ -144,215 +143,13 @@ icons() {
   GPU="${TAB}🎮${TAB}${CL}"
   HOURGLASS="${TAB}⏳${TAB}"
 }
-
-# Re-provision a toolchain the container was built with but no longer has.
-#
-# Every setup_* records what it installed under /var/cache/app-versions. When the
-# binary that record promises is gone, a script that compiles on update dies at
-# exit 127 with its service already stopped. 144 ct scripts call a toolchain in
-# their update path without ensuring it first, so this belongs here.
-ensure_recorded_toolchains() {
-  local cache=/var/cache/app-versions
-  [[ -d "$cache" ]] || return 0
-
-  local rec tool bin fn
-  for rec in "$cache"/*_version.txt; do
-    [[ -r "$rec" ]] || continue
-    tool="$(basename "$rec")"
-    tool="${tool%_version.txt}"
-    case "$tool" in
-    rust) bin=cargo fn=setup_rust ;;
-    go) bin=go fn=setup_go ;;
-    nodejs) bin=node fn=setup_nodejs ;;
-    uv) bin=uv fn=setup_uv ;;
-    composer) bin=composer fn=setup_composer ;;
-    yq) bin=yq fn=setup_yq ;;
-    ruby) bin=ruby fn=setup_ruby ;;
-    *) continue ;;
-    esac
-    command -v "$bin" >/dev/null 2>&1 && continue
-    declare -f "$fn" >/dev/null 2>&1 || continue
-    msg_warn "${bin} is recorded for this container but missing - reinstalling"
-    "$fn" || msg_error "Could not restore ${bin}"
-  done
-  return 0
-}
-
-# ------------------------------------------------------------------------------
-# ensure_profile_loaded()
-#
-# - Sources /etc/profile.d/*.sh scripts if not already loaded
-# - Fixes PATH issues when running via pct enter/exec (non-login shells)
-# - Safe to call multiple times (uses guard variable)
-# - Should be called in update_script() or any script running inside LXC
-# ------------------------------------------------------------------------------
-ensure_profile_loaded() {
-  # Skip if already loaded or running on Proxmox host
-  [[ -n "${_PROFILE_LOADED:-}" ]] && return
-  command -v pveversion &>/dev/null && return
-
-  # Sourced for their PATH side effects, output discarded: 00_lxc-details.sh
-  # starts with a clear-screen escape and echoes the whole login banner, and the
-  # redirect also makes its own `[ -t 1 ]` guard false. A script ending on a
-  # false conditional makes `source` return that status, which as the final
-  # command of an && list is not exempt from errexit -- that took whole updates
-  # with it.
-  # RHEL's lang.sh reads LC_ALL unguarded; under nounset that ends the shell
-  # before `|| true` gets a say.
-  local nounset=0
-  [[ $- == *u* ]] && nounset=1
-  set +u
-  if [[ -d /etc/profile.d ]]; then
-    for script in /etc/profile.d/*.sh; do
-      [[ -r "$script" ]] || continue
-      source "$script" >/dev/null 2>&1 || true
-    done
-  fi
-
-  # rustup records $HOME/.cargo/bin here and nowhere else, and /usr/bin/update
-  # runs a non-login shell -- so an update that compiles died on "cargo: command
-  # not found" with cargo installed and fine.
-  if [[ -r "${HOME:-/root}/.profile" ]]; then
-    source "${HOME:-/root}/.profile" >/dev/null 2>&1 || true
-  fi
-  ((nounset)) && set -u
-
-  # Also ensure /usr/local/bin is in PATH (common install location)
-  if [[ ":$PATH:" != *":/usr/local/bin:"* ]]; then
-    export PATH="/usr/local/bin:$PATH"
-  fi
-
-  export _PROFILE_LOADED=1
-}
-
-# The retired Gitea mirror; GitHub serves the same repos. Mirrored in
-# misc/update.sh, which cannot source this file.
-# ------------------------------------------------------------------------------
-_cs_live_base() {
-  local u="${1%/}"
-  case "$u" in
-  *//git.community-scripts.org/*)
-    u="${u#*//git.community-scripts.org/}"
-    u="${u/\/raw\/branch\//\/}"
-    u="${u/\/raw\/tag\//\/}"
-    u="${u/\/raw\/commit\//\/}"
-    printf 'https://raw.githubusercontent.com/%s' "$u"
-    ;;
-  *) printf '%s' "$u" ;;
-  esac
-}
-
-# ------------------------------------------------------------------------------
-# write_update_entrypoint()
-#
-# Generates /usr/bin/update as a small self-hosting bootstrap. Instead of pulling
-# the app script directly (which fails with a raw 404 once a script is removed
-# upstream), the bootstrap pulls the shared update helper (misc/update.sh). The
-# helper asks the website whether this app can still be updated before touching
-# anything, and explains a removal instead of erroring out.
-#
-# Called at install time and refreshed on every update (see
-# migrate_update_entrypoint), so containers move onto the new mechanism the next
-# time they update — no per-container migration step needed.
-#
-#   $1 = script slug (for the website status lookup, e.g. "plex")
-#   $2 = update script name (the ct/<name>.sh to pull, e.g. "plex" or an OS name)
-#   $3 = (optional) script base URL; defaults to COMMUNITY_SCRIPTS_URL. Passing it
-#        explicitly lets migration preserve the source a container was built from.
-# ------------------------------------------------------------------------------
+# Pin the persistent updater to this guest's verified payload.
 write_update_entrypoint() {
-  local slug="${1:-}" name="${2:-}" base_override="${3:-}"
-  # Without a script name there is nothing to pull; leave any existing entry as-is.
-  [[ -z "$name" ]] && return 0
-
-  local base core_url website
-  base="$(_cs_live_base "${base_override:-${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}}")"
-  core_url="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-  website="${COMMUNITY_SCRIPTS_WEBSITE_URL:-https://community-scripts.org}"
-
-  # Temp file in the same directory, then an atomic mv. /usr/bin/update is
-  # usually the script currently running, and it grows from a one-liner to this.
-  # Overwriting in place makes the running shell resume at its old byte offset,
-  # now inside longer content, and execute garbage. mv gives the new content a
-  # fresh inode and the running shell reads the old one to a clean EOF.
   local tmp
-  tmp="$(mktemp /usr/bin/.update.XXXXXX 2>/dev/null)" || tmp="/usr/bin/.update.tmp.$$"
-
-  # First heredoc is unquoted: the resolved values are baked in as the exports the
-  # bootstrap then reads. Second heredoc is quoted so its ${...} stay literal.
-  cat >"$tmp" <<EOF
-#!/usr/bin/env bash
-# Community-Scripts update entrypoint (generated - do not edit by hand).
-# Regenerated on install and on every successful update.
-export SCRIPT_SLUG="${slug}"
-export UPDATE_SCRIPT_NAME="${name}"
-export COMMUNITY_SCRIPTS_URL="${base}"
-export COMMUNITY_SCRIPTS_CORE_URL="${core_url}"
-export COMMUNITY_SCRIPTS_WEBSITE_URL="${website}"
-EOF
-  cat >>"$tmp" <<'EOF'
-# Pull the shared helper; it decides whether this app can still be updated. If it
-# cannot be fetched, fall back to the legacy direct pull so `update` still works.
-_cs_helper="$(curl -fsSL --connect-timeout 10 "${COMMUNITY_SCRIPTS_CORE_URL}/misc/update.sh" 2>/dev/null)"
-if [[ -n "$_cs_helper" ]]; then
-  bash -c "$_cs_helper"
-else
-  echo "Update helper unavailable - falling back to direct update."
-  bash -c "$(curl -fsSL "${COMMUNITY_SCRIPTS_URL}/ct/${UPDATE_SCRIPT_NAME}.sh")"
-fi
-EOF
-  chmod +x "$tmp"
-  mv -f "$tmp" /usr/bin/update
-}
-
-# ------------------------------------------------------------------------------
-# migrate_update_entrypoint()
-#
-# Moves containers still carrying the old direct-pull /usr/bin/update onto the new
-# bootstrap. Safe to call on every update. It is conservative: if the entrypoint
-# already uses the helper it does nothing, and it preserves the exact script base
-# URL the container was built from by reading it out of the legacy entrypoint,
-# rather than guessing from the current environment.
-# ------------------------------------------------------------------------------
-migrate_update_entrypoint() {
-  # Nothing to do only if it is on the helper, points somewhere that still
-  # serves scripts, and records a usable name.
-  if [[ -f /usr/bin/update ]] &&
-    grep -q "misc/update.sh" /usr/bin/update 2>/dev/null &&
-    ! grep -q "git.community-scripts.org" /usr/bin/update 2>/dev/null &&
-    grep -qE '^export UPDATE_SCRIPT_NAME="[a-zA-Z0-9._-]+"$' /usr/bin/update 2>/dev/null; then
-    return 0
-  fi
-
-  local slug name base=""
-  slug="${SCRIPT_SLUG:-${NSAPP:-${app:-}}}"
-  slug="$(echo "$slug" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')"
-
-  # Prefer the base + script name recorded in the legacy entrypoint, so the
-  # migrated container keeps pulling from the same repo it always did.
-  if [[ -f /usr/bin/update ]]; then
-    local legacy
-    # No match is normal; grep exiting 1 must not trip the ERR trap.
-    legacy="$(grep -oE 'https?://[^"]+/ct/[^"]+\.sh' /usr/bin/update 2>/dev/null | head -1 || true)"
-    if [[ -n "$legacy" ]]; then
-      base="${legacy%/ct/*}"
-      name="$(basename "${legacy%.sh}")"
-    else
-      # Helper format has no literal url, only the export.
-      name="$(grep -m1 '^export UPDATE_SCRIPT_NAME=' /usr/bin/update 2>/dev/null | cut -d'"' -f2 || true)"
-    fi
-  fi
-
-  base="$(_cs_live_base "$base")"
-
-  # Anything that is not a slug is a damaged entrypoint, not a name.
-  [[ "${name:-}" =~ ^[a-zA-Z0-9._-]+$ ]] || name=""
-
-  # Fall back to the update environment when the legacy line could not be parsed.
-  [[ -z "${name:-}" ]] && name="${NSAPP:-${app:-${var_os:-}}}"
-  [[ -z "$name" ]] && return 0
-
-  write_update_entrypoint "$slug" "$name" "$base" 2>/dev/null || true
+  [[ $PXS_ID =~ ^[0-9a-f]{64}$ && $PXS_ROOT == "/opt/proxmoxscripts/$PXS_ID" ]] || return 115
+  tmp=$(mktemp /usr/bin/.update.XXXXXX) || return 1
+  printf '#!/bin/bash -p\nexec /bin/bash -p %q %q update-adguard\n' "$PXS_ROOT/pilot.sh" "$PXS_ID" >"$tmp" &&
+    chmod 700 "$tmp" && mv -f "$tmp" /usr/bin/update
 }
 
 # ------------------------------------------------------------------------------
@@ -596,7 +393,6 @@ _pve_version() {
   cat "$cache" 2>/dev/null
 }
 
-# PVEVERSION carries the product name on Incus ("Incus 7.3") because telemetry
 # reports it verbatim as pve_version. A fixed "PVE Version" prefix therefore
 # printed "PVE Version Incus 7.3" on Incus hosts.
 _cs_host_version_line() {
@@ -615,66 +411,8 @@ _cs_host_version_line() {
 # "<what> <kind>: owner/repo@ref" for a raw base url. The kind is the part worth
 # reading: branch for the official repo on another ref, fork for somebody else's
 # copy, source when the host is not one we can take apart.
-_cs_ref_line() {
-  local what="$1" url="${2%/}" official="$3" rest owner repo ref kind
-  rest="${url#*://}"
-  case "$rest" in
-  raw.githubusercontent.com/*) rest="${rest#raw.githubusercontent.com/}" ;;
-  git.community-scripts.org/*) rest="${rest#git.community-scripts.org/}" ;;
-  *)
-    printf '%s source: %s' "$what" "$url"
-    return 0
-    ;;
-  esac
-
-  # read gives the remainder to the last name, so a ref with slashes survives:
-  # copilot/revert-aurral-to-node22 is one ref, not two path segments.
-  IFS=/ read -r owner repo ref <<<"$rest"
-  if [[ -z "$owner" || -z "$repo" || -z "$ref" ]]; then
-    printf '%s source: %s' "$what" "$url"
-    return 0
-  fi
-
-  kind=fork
-  case " $official " in
-  *" $owner/$repo "*) kind=branch ;;
-  esac
-  printf '%s %s: %s/%s@%s' "$what" "$kind" "$owner" "$repo" "$ref"
-}
-
-# Which engine this run is using, when it is not the default one. Prints nothing
-# otherwise, so the header only grows a line when there is something to say.
-_cs_engine_ref_line() {
-  local url="${COMMUNITY_SCRIPTS_CORE_URL:-}"
-  # The literal fallback matters: build.func exports COMMUNITY_SCRIPTS_CORE_URL
-  # but not _CS_CORE_DEFAULT_URL, so a child process sees the url with nothing
-  # to compare it against and every ordinary run looks like an override.
-  local default="${_CS_CORE_DEFAULT_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-  url="${url%/}"
-  [[ -n "$url" && "$url" != "${default%/}" ]] || return 0
-  _cs_ref_line Engine "$url" "community-scripts/core"
-}
-
-# The same for the scripts, which is the other half of "what am I running" and
-# the one people override more often.
-_cs_scripts_ref_line() {
-  local url="${COMMUNITY_SCRIPTS_URL:-}" d
-  url="${url%/}"
-  [[ -n "$url" ]] || return 0
-
-  # Both official mains count as default, not just one literal: _CS_DEFAULT_URL
-  # is not exported either, and DevScripts scripts pin their own. ProxmoxVED is
-  # the name DevScripts had before.
-  for d in "${_CS_DEFAULT_URL:-}" \
-    https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main \
-    https://raw.githubusercontent.com/community-scripts/DevScripts/main \
-    https://raw.githubusercontent.com/community-scripts/ProxmoxVED/main; do
-    [[ -n "$d" && "$url" == "${d%/}" ]] && return 0
-  done
-
-  _cs_ref_line Scripts "$url" \
-    "community-scripts/ProxmoxVE community-scripts/DevScripts community-scripts/ProxmoxVED"
-}
+_cs_engine_ref_line() { printf 'ProxmoxScripts pilot %.12s' "$PXS_ID"; }
+_cs_scripts_ref_line() { :; }
 
 # _cs_bounded <seconds> <cmd...> - cmd's stdout and status, or 124 once it has
 # run that long. timeout(1) waits for a child stuck in storage I/O, which not
@@ -924,7 +662,7 @@ get_active_logfile() {
   else
     # No build log (the host tools): one file for the run, named at load. A
     # name taken per call made a new file every second, so a failure's step
-    # and output were never in the log telemetry reads.
+
     echo "${_CS_RUN_LOG:-/tmp/build-$(date +%Y%m%d_%H%M%S).log}"
   fi
 }
@@ -1006,7 +744,7 @@ log_section() {
 #   log lines) and exits with original exit code
 # - Records the log byte offset before running so the exact output segment of
 #   the failing command can be extracted and written to "<logfile>.errinfo"
-#   for telemetry (the host builds the error trace from this file)
+
 # - Temporarily disables error trap to capture exit code correctly
 # ------------------------------------------------------------------------------
 # After a hangup the shell's stdout and stderr still point at the terminal that
@@ -1372,7 +1110,7 @@ msg_info() {
   _cs_reattach_output
   local msg="$1"
   [[ -z "$msg" ]] && return
-  # Read by the error handler and telemetry: which step failed, and what it said.
+
   CS_STEP="$(strip_ansi "$msg")"
   CS_ERROR_MSG=""
   _cs_drop_silent_record
@@ -1580,67 +1318,9 @@ _CS_FALLBACK_HEADER='   ______                                      _ __        
                                                  /____/                    /_/'
 
 get_header() {
-  # Slug must match what the generator writes: APP lowercased, spaces removed.
-  local app_name=$(echo "${APP,,}" | tr -d ' ')
-  local app_type=${APP_TYPE:-ct} # ct | addon | tools | vm
-
-  # Most banners are the same on both hosts and live flat under the type. A
-  # script that only exists on one platform -- host tools today, Incus VMs or
-  # host-touching add-ons tomorrow -- gets a platform subfolder, which wins when
-  # present. Trying it first and falling back keeps both cases in one lookup.
-  local platform="pve"
-  declare -f detect_lxc_platform >/dev/null 2>&1 && platform="$(detect_lxc_platform)"
-  [[ "$platform" == incus* ]] && platform="incus" || platform="pve"
-  # Headers live in the ENGINE repo, one folder per APP_TYPE. They are generated
-  # from the script repos, so a script repo carries none of its own.
-  local core_url="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
-  local rel
-  # Generic first. The platform folders hold five headers between them, all for
-  # apps with no generic one, so the two sets are disjoint and the order cannot
-  # change which header wins — only how often the first lookup 404s. Platform
-  # first made that 673 of 673 ct runs.
-  for rel in "${app_type}/${app_name}" "${app_type}/${platform}/${app_name}"; do
-    # Local core checkout wins, so a fork or branch renders its own headers.
-    if [[ -n "${COMMUNITY_SCRIPTS_CORE_DIR:-}" && -s "${COMMUNITY_SCRIPTS_CORE_DIR}/headers/${rel}" ]]; then
-      cat "${COMMUNITY_SCRIPTS_CORE_DIR}/headers/${rel}" 2>/dev/null || true
-      return 0
-    fi
-
-    # Not the hardcoded /usr/local path: a non-root operator on an Incus host
-    # cannot create it, so the fetch below had nowhere to write and every
-    # banner silently vanished. community_scripts_dir() already falls back to
-    # ~/.config, which is where that run's logs were going anyway.
-    local cache_root
-    cache_root="$(declare -f community_scripts_dir >/dev/null 2>&1 && community_scripts_dir || echo /usr/local/community-scripts)"
-    local cached="${cache_root}/headers/${rel}"
-    if [[ -s "$cached" ]]; then
-      cat "$cached" 2>/dev/null || true
-      return 0
-    fi
-
-    # A cache another user created (a root run, then a non-root one) exists but
-    # is not ours to write: the download failed on it and the banner was gone.
-    if ! mkdir -p "$(dirname "$cached")" 2>/dev/null || [[ ! -w "$(dirname "$cached")" ]]; then
-      # Nothing writable anywhere: still draw the banner, just uncached.
-      curl -fsSL --connect-timeout 5 --max-time 15 "${core_url}/headers/${rel}" 2>/dev/null && return 0
-      continue
-    fi
-    # No retry here, unlike every other engine fetch: this one only decides
-    # whether an ASCII banner appears, and the loop has several candidates to
-    # get through. It does need a bound, though — without one a black-holed
-    # network waits out the OS TCP timeout per candidate before drawing nothing.
-    if curl -fsSL --connect-timeout 5 --max-time 15 "${core_url}/headers/${rel}" -o "$cached" && [[ -s "$cached" ]]; then
-      cat "$cached" 2>/dev/null || true
-      return 0
-    fi
-    # Do not leave an empty file behind: it would satisfy the cache check above
-    # on every later run and permanently suppress the banner.
-    rm -f "$cached"
-  done
-
-  # A brand-new script has no header until the generator has run. Not an error
-  # -- header_info() simply prints nothing.
-  return 1
+  local app_name
+  app_name=$(echo "${APP,,}" | tr -d ' ')
+  cat "$COMMUNITY_SCRIPTS_CORE_DIR/headers/${APP_TYPE:-ct}/$app_name"
 }
 
 # ------------------------------------------------------------------------------
@@ -2563,12 +2243,6 @@ cleanup_lxc() {
 
   msg_ok "Cleaned"
 
-  # Installs only. An update reaches here through update_script without ever
-  # calling post_to_api, so nothing would follow the ping with a terminal
-  # status and the row stayed "configuring" for good.
-  if [[ -n "${POST_TO_API_DONE:-}" ]] && declare -f post_progress_to_api &>/dev/null; then
-    post_progress_to_api
-  fi
 }
 # ------------------------------------------------------------------------------
 # check_or_create_swap()
@@ -2694,12 +2368,6 @@ _get_current_ip() {
 }
 
 function get_lxc_ip() {
-  local IP_FILE="/run/local-ip.env"
-  if [[ -f "$IP_FILE" ]]; then
-    # shellcheck disable=SC1090
-    source "$IP_FILE"
-  fi
-
   if [[ -z "${LOCAL_IP:-}" ]]; then
     LOCAL_IP="$(_get_current_ip || true)"
     if [[ -z "$LOCAL_IP" ]]; then

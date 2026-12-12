@@ -3,12 +3,12 @@
 # Author: tteck (tteckster) | MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
-source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
+[[ ${PXS_MODE:-} == haos ]] || exit 115
+source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+_cs_source_func pve/vm-core.func
 load_functions
 
 GEN_MAC=02:$(openssl rand -hex 5 | awk '{print toupper($0)}' | sed 's/\(..\)/\1:/g; s/.$//')
-RANDOM_UUID="$(cat /proc/sys/kernel/random/uuid)"
 METHOD=""
 APP="Home Assistant OS"
 APP_TYPE="vm"
@@ -16,17 +16,7 @@ NSAPP="haos-vm"
 var_os="homeassistant"
 DISK_SIZE="32G"
 
-for channel in stable beta dev; do
-  channel_version=$(curl -fsSL "https://raw.githubusercontent.com/home-assistant/version/master/${channel}.json" | grep '"ova"' | cut -d '"' -f 4) || channel_version=""
-  [ -n "$channel_version" ] || channel_version=$(curl -fsSL "https://version.home-assistant.io/${channel}.json" | grep '"ova"' | cut -d '"' -f 4) || channel_version=""
-  printf -v "$channel" '%s' "$channel_version"
-done
-if [ -z "$stable" ]; then
-  echo -e "Could not determine the current Home Assistant OS release."
-  exit 1
-fi
-beta="${beta:-$stable}"
-dev="${dev:-$stable}"
+stable=18.4
 HA=$(echo "\033[1;34m")
 
 THIN="discard=on,ssd=1,"
@@ -36,9 +26,9 @@ echo -e "\n Loading..."
 set -e
 trap 'error_handler $LINENO "$BASH_COMMAND"' ERR
 trap cleanup EXIT
-trap 'post_update_to_api "failed" "130"' SIGINT
-trap 'post_update_to_api "failed" "143"' SIGTERM
-trap 'post_update_to_api "failed" "129"; exit 129' SIGHUP
+trap 'exit 130' SIGINT
+trap 'exit 143' SIGTERM
+trap 'exit 129' SIGHUP
 
 TEMP_DIR=$(mktemp -d)
 pushd $TEMP_DIR >/dev/null
@@ -105,10 +95,8 @@ function default_settings() {
 
 function advanced_settings() {
   METHOD="advanced"
-  if vm_dialog radiolist "Homeassistant OS Version" --cancel-button Exit-Script "Choose Version" 10 58 3 \
-    "$stable" "Stable  " ON \
-    "$beta" "Beta  " OFF \
-    "$dev" "Dev  " OFF; then
+  if vm_dialog radiolist "Homeassistant OS Version" --cancel-button Exit-Script "Choose a locked version" 10 58 1 \
+    "$stable" "Stable" ON; then
     BRANCH="$VM_DIALOG_RESULT"
     var_version="${BRANCH}"
     echo -e "${DGN}Using HAOS Version: ${BGN}$BRANCH${CL}"
@@ -166,25 +154,17 @@ vm_preflight
 vm_start_script "Use Default Settings?" 10 58
 check_cpu_model
 check_avx2
-post_to_api_vm
 
 vm_select_storage "$HN"
 
 var_version="${BRANCH}"
 msg_info "Retrieving the URL for Home Assistant ${BRANCH} Disk Image"
-if [ "$BRANCH" == "$dev" ]; then
-  URL="https://os-artifacts.home-assistant.io/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
-else
-  URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
-fi
+URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
 
 CACHE_FILE="$(vm_image_cache_path "$URL")"
 msg_ok "${CL}${BL}${URL}${CL}"
 
-ALT_URL="https://os-artifacts.home-assistant.io/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
-if ! vm_fetch_image "$URL" "$CACHE_FILE" --cache --verify-xz; then
-  [ "$URL" != "$ALT_URL" ] && vm_fetch_image "$ALT_URL" "$CACHE_FILE" --cache --verify-xz || exit 115
-fi
+vm_fetch_image "$URL" "$CACHE_FILE" --cache --verify-xz || exit 115
 
 msg_info "Creating Home Assistant OS VM shell"
 qm create $VMID${MACHINE} -bios ovmf -agent 1 -tablet 0 -localtime 1 ${CPU_TYPE} \
@@ -192,10 +172,10 @@ qm create $VMID${MACHINE} -bios ovmf -agent 1 -tablet 0 -localtime 1 ${CPU_TYPE}
   -net0 "virtio,bridge=$BRG,macaddr=$MAC$VLAN$MTU" -onboot 1 -ostype l26 -scsihw virtio-scsi-pci >/dev/null
 msg_ok "Created VM shell"
 
-vm_extract_image "$CACHE_FILE" || exit 115
+vm_extract_image "$CACHE_FILE" || { cleanup_vmid; exit 115; }
 FILE_IMG="$VM_IMAGE_FILE"
 
-vm_import_disk "$VMID" "$FILE_IMG" "$STORAGE" raw || exit 226
+vm_import_disk "$VMID" "$FILE_IMG" "$STORAGE" raw || { cleanup_vmid; exit 226; }
 
 rm -f "$FILE_IMG"
 
@@ -210,6 +190,7 @@ msg_ok "Attached EFI and root disk"
 
 vm_resize_disk
 
+vm_mark_created
 set_description
 msg_ok "Created Homeassistant OS VM ${CL}${BL}(${HN})"
 
@@ -224,5 +205,4 @@ if [ "$START_VM" == "yes" ]; then
   $STD qm start $VMID
   msg_ok "Started Home Assistant OS VM"
 fi
-post_update_to_api "done" "none"
 msg_ok "Completed successfully!\n"

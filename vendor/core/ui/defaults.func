@@ -127,9 +127,6 @@ resolve_os_version() {
   local ostype="${var_os:-}" want="${var_version:-}"
   [[ -n "$ostype" && -n "$want" ]] || return 0
 
-  # ARM64 pulls from linuxcontainers.org, the pveam catalog says nothing there
-  [[ "$(_cs_host_arch)" == "arm64" ]] && return 0
-
   local -a versions=()
   mapfile -t versions < <(_list_os_versions "$ostype")
   [[ ${#versions[@]} -gt 0 ]] || return 0
@@ -144,18 +141,6 @@ resolve_os_version() {
     pveam list "$TEMPLATE_STORAGE" 2>/dev/null | grep -q "/${ostype}-${want}-"; then
     return 0
   fi
-
-  # Proxmox does not ship it, but linuxcontainers.org may carry exactly this
-  # release; the template stage falls back there when pveam has nothing.
-  local catalog_index
-  catalog_index="$(mktemp)"
-  if _lxc_catalog_fetch "$catalog_index" 2>/dev/null &&
-    _lxc_catalog_path "$ostype" "$want" "$(_cs_host_arch)" "$catalog_index" >/dev/null 2>&1; then
-    rm -f "$catalog_index"
-    msg_custom "ℹ️" "${YW}" "${ostype^} ${want} is not in this host's template catalog; using the linuxcontainers.org image"
-    return 0
-  fi
-  rm -f "$catalog_index"
 
   # Nearest only means something between version numbers. A release name such
   # as tumbleweed or excalibur scored 0 and became the oldest version on offer.
@@ -417,7 +402,7 @@ base_settings() {
 # The frontend's .vars export mirrors VAR_WHITELIST and VAR_RESERVED.
 # ------------------------------------------------------------------------------
 declare -ag VAR_WHITELIST=(
-  var_apt_cacher var_apt_cacher_ip var_brg var_cmode var_cpu var_disk var_fuse var_github_token var_gpu var_http_no_proxy var_http_proxy var_inherit_host_ca var_keyctl
+  var_apt_cacher var_apt_cacher_ip var_brg var_cmode var_cpu var_disk var_fuse var_gpu var_http_no_proxy var_http_proxy var_inherit_host_ca var_keyctl
   var_gateway var_hostname var_ipv6_method var_mac var_mknod var_mount_fs var_mtu
   var_net var_nesting var_ns var_os var_post_install var_protection var_pw var_ram var_sdn_vnet var_searchdomain var_tags var_timezone var_tun var_unprivileged
   var_verbose var_version var_vlan var_ssh var_ssh_authorized_key var_container_storage var_template_storage
@@ -848,9 +833,6 @@ EOF
     VERBOSE="no"
   fi
 
-  if [[ -z "${GITHUB_TOKEN:-}" && -n "${var_github_token:-}" ]]; then
-    export GITHUB_TOKEN="${var_github_token}"
-  fi
 
   # 4) Apply base settings and show summary
   METHOD="mydefaults-global"

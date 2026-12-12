@@ -93,20 +93,11 @@ parse_dev_mode() {
 #   facts every other flag's output has to be read against
 # ------------------------------------------------------------------------------
 dev_mode_context() {
-  local engine="network (${COMMUNITY_SCRIPTS_CORE_URL:-unset})"
-  if [[ -n "${COMMUNITY_SCRIPTS_CORE_DIR:-}" ]]; then
-    case "$COMMUNITY_SCRIPTS_CORE_DIR" in
-    */cs-engine.*) engine="prefetched → ${COMMUNITY_SCRIPTS_CORE_DIR}" ;;
-    *) engine="local checkout → ${COMMUNITY_SCRIPTS_CORE_DIR}" ;;
-    esac
-  fi
-
+  local engine="local pilot $PXS_ID"
   {
     echo "  ── dev context ─────────────────────────────────────────────"
     printf '  %-14s %s\n' "engine" "$engine"
-    printf '  %-14s %s\n' "engine url" "${COMMUNITY_SCRIPTS_CORE_URL:-unset}"
     printf '  %-14s %s\n' "scripts root" "${COMMUNITY_SCRIPTS_ROOT:-none (remote)}"
-    printf '  %-14s %s\n' "scripts url" "${COMMUNITY_SCRIPTS_URL:-unset}"
     printf '  %-14s %s\n' "app" "${APP:-?} (${NSAPP:-?}, type ${APP_TYPE:-?})"
     printf '  %-14s %s\n' "platform" "$(declare -f detect_lxc_platform >/dev/null 2>&1 && detect_lxc_platform || echo unknown)"
     printf '  %-14s %s\n' "arch" "$(dpkg --print-architecture 2>/dev/null || uname -m)"

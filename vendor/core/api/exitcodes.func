@@ -5,9 +5,9 @@
 # ==============================================================================
 # API/EXIT CODES
 # ==============================================================================
-# Exit status -> description and telemetry category. Loaded through api/api.func
+
 # on the host and by lxc/install.func inside the container. The abort codes in
-# categorize_error must match post_update_to_api in api/telemetry.func.
+
 # ==============================================================================
 
 [[ -n "${_API_EXITCODES_LOADED:-}" ]] && return 0

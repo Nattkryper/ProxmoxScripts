@@ -1,0 +1,641 @@
+ct/adguard.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+ct/adguard.sh	_cs_source_func core/build.func
+ct/adguard.sh	$STD apk -U upgrade
+ct/adguard.sh	source "$PXS_ROOT/install/adguard.func" || exit 115
+ct/adguard.sh	echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"
+install/adguard-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
+install/adguard-install.sh	_cs_source_func lxc/install.func
+install/adguard-install.sh	source "$PXS_ROOT/install/adguard.func" || exit 115
+install/adguard.func	url="https://github.com/AdguardTeam/AdGuardHome/releases/download/v$ADGUARD_VERSION/AdGuardHome_linux_$(arch_resolve).tar.gz"
+install/adguard.func	if ! curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$archive" "$url" ||
+install/docker-guest.sh	. /etc/os-release
+install/docker-guest.sh	*) echo "Unsupported Docker package source" >&2; exit 1 ;;
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates
+install/docker-guest.sh	base="https://download.docker.com/linux/$ID"
+install/docker-guest.sh	curl -q --proto '=https' -fsS --retry 3 "$base/gpg" -o "$key"
+install/docker-guest.sh	install -d -m 0755 /etc/apt/keyrings
+install/docker-guest.sh	install -m 0644 "$key" /etc/apt/keyrings/docker.asc
+install/docker-guest.sh	cat >/etc/apt/sources.list.d/docker.sources <<EOF
+install/docker-guest.sh	Signed-By: /etc/apt/keyrings/docker.asc
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+lib/local.func	_cs_source_func() {
+lib/local.func	source "$_module" || { echo "Failed loading $1" >&2; exit 115; }
+lib/local.func	printf '<div align="center"><h2>%s</h2><p>ProxmoxScripts pilot %.12s</p><p>Based on <a href="https://github.com/community-scripts/ProxmoxVE">Community Scripts</a></p></div>\n' "$1" "$PXS_ID"
+pilot.sh	adguard|update-adguard) entry=ct/adguard.sh ;;
+pilot.sh	docker|haos) entry=vm/$2-vm.sh ;;
+pilot.sh	exec env -i PATH="$PATH" HOME=/root TERM="${TERM:-xterm}" LANG=C.UTF-8    PXS_ID="$1" PXS_ROOT="$root" PXS_MODE="$2" SSH_CONNECTION="${SSH_CONNECTION:-}"    /bin/bash -p "$root/$entry"
+policy/artifacts.lock	8798aa4d5fcda63ffe818fd6bc3b8ee5d8837fe2a7346bebc3bf21fc7ee3935094417e649bb08a5678fb9303b30b2bf18d147da56c2447563f2a21471c5a6adf  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-amd64-20261209-2687.qcow2
+policy/artifacts.lock	8fb40c025a9684d3ab0176e14879f5943384550d10d008f6b6439c16a269109625ebfa26471de76ffef665361467dfac4de0ef79bb52357bd185e9c7006ed169  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-arm64-20261209-2687.qcow2
+policy/artifacts.lock	644f6a0920e65145731615b3de5da3de0fa4e56ea50bbda9700abda6c68fbfcf0c387c2f9cfe478e6f396cbaa41088c56058cf0078cd2a480a856149b1f12106  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-amd64-20261209-2687.qcow2
+policy/artifacts.lock	15f9b21985f6d7a70f92c64f3303729a8502df2ded6152ce9d8e6f62987374c3dac4a81a3baf8654b949620d5a1233cbf49e81b457421e90ab5a93db50a5ddae  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-arm64-20261209-2687.qcow2
+policy/artifacts.lock	57c43b80ddfa1d097bbc97d4cade1b13e6804bbd292e529354a5abe492e43a4f9b215f38ec6229cd517621caa2970fba7905a3df5b7869de26faa42e5ad77795  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-amd64-20261209-2687.qcow2
+policy/artifacts.lock	926d2b1d837b0ea2fbca66cebf07344f3510762e18f3d0a21c7688cc9992a6f099d0a4e5cd6ad28c8e0a45cc40f6849e5c9f46a61c392199ecade94a27bc92fc  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-arm64-20261209-2687.qcow2
+policy/artifacts.lock	292846acb5d4b22a69f74b7f4e14ceeef2cfaf2208e1b66ee86b517faf5ba2c11e512bcb918604e4eb0e8a24385a804de79c6c44b8f9fe810dc70e45f9d4f3ef  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-nocloud-amd64-20261209-2687.qcow2
+policy/artifacts.lock	a5a1e27abe0f8cfca60124022451653565b9a7aed04ba1fa9518eea9bb8bd2171471d178f7f332bf4cc7c9a2ada3b79170b35a86c130e5c48e5d4398f42fcaf5  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-nocloud-arm64-20261209-2687.qcow2
+policy/artifacts.lock	28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d  https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-amd64.img
+policy/artifacts.lock	acb311a9343b123eab094ffd2bc21ba29dea96a39d40f24f0aff3feef1492a89  https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-arm64.img
+policy/artifacts.lock	04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94  https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-amd64.img
+policy/artifacts.lock	50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e  https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-arm64.img
+policy/artifacts.lock	77d19e53656f87c95f1f6c6be59c789083b3f77fa08f9d88011ee04085c61f87  https://cloud-images.ubuntu.com/jammy/20261109/jammy-server-cloudimg-amd64.img
+policy/artifacts.lock	e429865ad84a083a84fdbd51bf6fd6e4174bbb1610ba0d72ca01014c656d45bc  https://cloud-images.ubuntu.com/jammy/20261109/jammy-server-cloudimg-arm64.img
+policy/artifacts.lock	65272303eebdbf85f12a752e3c6e779c2761aa77f98ee03f9ff20134314fec2c  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_amd64.tar.gz
+policy/artifacts.lock	811d8c8a0ef66cc2950b98b0becf62d2f065b0306d2d8b5fba4f60c763ea0835  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_arm64.tar.gz
+policy/artifacts.lock	756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
+vendor/core/api/api.func	_cs_source_func api/exitcodes.func
+vendor/core/api/api.func	_cs_source_func api/errorlog.func
+vendor/core/api/errorlog.func	'Using C?Python [0-9]' 'Creating virtual environment at' 'npm (warn|WARN) deprecated'
+vendor/core/api/errorlog.func	'(added|removed|changed) [0-9]+ packages' '[0-9]+ packages? (is|are) looking for funding' '  run `npm fund`'
+vendor/core/api/errorlog.func	'extracting archive' 'Total bytes read:' 'Detected container architecture' 'Creating SSH host key' 'done: SHA256:'
+vendor/core/api/exitcodes.func	4) echo "curl: Feature not supported or protocol error" ;;
+vendor/core/api/exitcodes.func	5) echo "curl: Could not resolve proxy" ;;
+vendor/core/api/exitcodes.func	6) echo "curl: DNS resolution failed (could not resolve host)" ;;
+vendor/core/api/exitcodes.func	7) echo "curl: Failed to connect (network unreachable / host down)" ;;
+vendor/core/api/exitcodes.func	8) echo "curl: Server reply error (FTP/SFTP or apk untrusted key)" ;;
+vendor/core/api/exitcodes.func	16) echo "curl: HTTP/2 framing layer error" ;;
+vendor/core/api/exitcodes.func	18) echo "curl: Partial file (transfer not completed)" ;;
+vendor/core/api/exitcodes.func	22) echo "curl: HTTP error returned (404, 429, 500+)" ;;
+vendor/core/api/exitcodes.func	23) echo "curl: Write error (disk full or permissions)" ;;
+vendor/core/api/exitcodes.func	24) echo "curl: Write to local file failed" ;;
+vendor/core/api/exitcodes.func	25) echo "curl: Upload failed" ;;
+vendor/core/api/exitcodes.func	26) echo "curl: Read error on local file (I/O)" ;;
+vendor/core/api/exitcodes.func	27) echo "curl: Out of memory (memory allocation failed)" ;;
+vendor/core/api/exitcodes.func	28) echo "curl: Operation timeout (network slow or server not responding)" ;;
+vendor/core/api/exitcodes.func	30) echo "curl: FTP port command failed" ;;
+vendor/core/api/exitcodes.func	32) echo "curl: FTP SIZE command failed" ;;
+vendor/core/api/exitcodes.func	33) echo "curl: HTTP range error" ;;
+vendor/core/api/exitcodes.func	34) echo "curl: HTTP post error" ;;
+vendor/core/api/exitcodes.func	35) echo "curl: SSL/TLS handshake failed (certificate error)" ;;
+vendor/core/api/exitcodes.func	36) echo "curl: FTP bad download resume" ;;
+vendor/core/api/exitcodes.func	39) echo "curl: LDAP search failed" ;;
+vendor/core/api/exitcodes.func	44) echo "curl: Internal error (bad function call order)" ;;
+vendor/core/api/exitcodes.func	45) echo "curl: Interface error (failed to bind to specified interface)" ;;
+vendor/core/api/exitcodes.func	46) echo "curl: Bad password entered" ;;
+vendor/core/api/exitcodes.func	47) echo "curl: Too many redirects" ;;
+vendor/core/api/exitcodes.func	48) echo "curl: Unknown command line option specified" ;;
+vendor/core/api/exitcodes.func	51) echo "curl: SSL peer certificate or SSH host key verification failed" ;;
+vendor/core/api/exitcodes.func	52) echo "curl: Empty reply from server (got nothing)" ;;
+vendor/core/api/exitcodes.func	55) echo "curl: Failed sending network data" ;;
+vendor/core/api/exitcodes.func	56) echo "curl: Receive error (connection reset by peer)" ;;
+vendor/core/api/exitcodes.func	57) echo "curl: Unrecoverable poll/select error (system I/O failure)" ;;
+vendor/core/api/exitcodes.func	59) echo "curl: Couldn't use specified SSL cipher" ;;
+vendor/core/api/exitcodes.func	61) echo "curl: Bad/unrecognized transfer encoding" ;;
+vendor/core/api/exitcodes.func	63) echo "curl: Maximum file size exceeded" ;;
+vendor/core/api/exitcodes.func	78) echo "curl: Remote file not found (404 on FTP/file)" ;;
+vendor/core/api/exitcodes.func	79) echo "curl: SSH session error (key exchange/auth failed)" ;;
+vendor/core/api/exitcodes.func	92) echo "curl: HTTP/2 stream error (protocol violation)" ;;
+vendor/core/api/exitcodes.func	95) echo "curl: HTTP/3 layer error" ;;
+vendor/core/api/exitcodes.func	100) echo "APT: Package manager error (broken packages / dependency problems)" ;;
+vendor/core/api/exitcodes.func	101) echo "APT: Configuration error (bad sources.list, malformed config)" ;;
+vendor/core/api/exitcodes.func	102) echo "APT: Lock held by another process (dpkg/apt still running)" ;;
+vendor/core/api/exitcodes.func	103) echo "Validation: Shell is not Bash" ;;
+vendor/core/api/exitcodes.func	128) echo "git: Fatal error (repository, network or permission problem)" ;;
+vendor/core/api/exitcodes.func	239) echo "npm/Node.js: Unexpected runtime error or dependency failure" ;;
+vendor/core/api/exitcodes.func	249) echo "npm/pnpm/yarn: install or build step failed" ;;
+vendor/core/api/exitcodes.func	255) echo "Fatal error (exit 255 from qm, pct, ssh or dpkg)" ;;
+vendor/core/api/exitcodes.func	pct | qm | pvesm | pvesh | pveam) echo "proxmox"; return 0 ;;
+vendor/core/core/build.func	local base dir="" name names=(pveversion pvesm vztmpl rootdir pveam nextid)
+vendor/core/core/build.func	_cs_probe_run "$dir" pveam pveam available -section system &
+vendor/core/core/build.func	_cs_source_func "lxc/platform.func"
+vendor/core/core/build.func	_cs_source_func "ui/build-ui.func"
+vendor/core/core/build.func	_cs_source_func "pve/backend.func"
+vendor/core/core/core.func	printf '#!/bin/bash -p\nexec /bin/bash -p %q %q update-adguard\n' "$PXS_ROOT/pilot.sh" "$PXS_ID" >"$tmp" &&
+vendor/core/core/core.func	if [[ "$(ps -p $$ -o comm=)" != "bash" ]]; then
+vendor/core/core/core.func	msg_error "Your default shell is currently not set to Bash. To use these scripts, please switch to the Bash shell."
+vendor/core/core/core.func	exit 103 # shell is not Bash
+vendor/core/core/core.func	msg_error "Proxmox tooling (pct/pveam/pvesm/qm) is not available here."
+vendor/core/core/core.func	if ! command -v apt-get &>/dev/null; then
+vendor/core/core/core.func	_cs_probe_read pveam || _cs_bounded 30 pveam available -section system
+vendor/core/core/core.func	cache="${dir}/cs-pveam.$$"
+vendor/core/core/core.func	[[ -s "$cache" ]] || { _cs_probe_read pveam || _cs_bounded 30 pveam available -section system; } >"$cache"
+vendor/core/core/core.func	dir="$(_cs_runtime_cache_dir)" && rm -f "${dir}/cs-pveam.$$"
+vendor/core/core/core.func	_cs_probe_drop pveam
+vendor/core/core/core.func	_cs_bounded 30 pveam update >/dev/null || return 1
+vendor/core/core/core.func	echo -e "${TAB}${BGN}https://github.com/community-scripts/DevScripts/issues${CL}"
+vendor/core/core/core.func	msg_warn "Running via external SSH (client: $client_ip)."
+vendor/core/core/core.func	if [[ "${1:-}" == "apt" ]]; then
+vendor/core/core/core.func	set -- apt -o Apt::Cmd::Disable-Script-Warning=true "${@:2}"
+vendor/core/core/core.func	"${run[@]}" > >(tee -a "$logfile") 2>&1
+vendor/core/core/core.func	eval "$_err_trap"
+vendor/core/core/core.func	apk add --no-cache ncurses >/dev/null 2>&1
+vendor/core/core/core.func	elif command -v apt-get >/dev/null 2>&1; then
+vendor/core/core/core.func	apt-get update -qq >/dev/null 2>&1 || true
+vendor/core/core/core.func	apt-get install -y -qq ncurses-bin >/dev/null 2>&1
+vendor/core/core/core.func	. /etc/os-release 2>/dev/null
+vendor/core/core/core.func	cat >/etc/profile.d/90-http-proxy.sh <<EOF
+vendor/core/core/core.func	chmod 644 /etc/profile.d/90-http-proxy.sh
+vendor/core/core/core.func	if [[ "${CACHER:-}" != "yes" && -d /etc/apt/apt.conf.d ]]; then
+vendor/core/core/core.func	cat >/etc/apt/apt.conf.d/95http-proxy <<EOF
+vendor/core/core/core.func	local source="$1" installer="$2" answer="${var_external_installer:-}"
+vendor/core/core/core.func	msg_warn "WARNING: This script will run an external installer from a third-party source (${source})."
+vendor/core/core/core.func	out+="$(LC_ALL=C tr -dc 'A-Za-z0-9' < <(head -c 256 /dev/urandom))"
+vendor/core/core/core.func	local url_re='^https://[A-Za-z0-9._~:/?#@!&*+,;=%-]+$'
+vendor/core/core/core.func	$STD apk cache clean 2>/dev/null || true
+vendor/core/core/core.func	rm -rf /var/cache/apk/*
+vendor/core/core/core.func	elif command -v dnf &>/dev/null; then
+vendor/core/core/core.func	$STD dnf -y autoremove 2>/dev/null || msg_warn "dnf autoremove failed (non-critical)"
+vendor/core/core/core.func	$STD dnf clean all 2>/dev/null || msg_warn "dnf clean failed (non-critical)"
+vendor/core/core/core.func	elif command -v apt-get &>/dev/null; then
+vendor/core/core/core.func	$STD apt -y autoremove 2>/dev/null || msg_warn "apt autoremove failed (non-critical)"
+vendor/core/core/core.func	$STD apt -y clean 2>/dev/null || msg_warn "apt clean failed (non-critical)"
+vendor/core/core/core.func	if command -v pip &>/dev/null; then
+vendor/core/core/core.func	rm -rf /root/.cache/pip 2>/dev/null || true
+vendor/core/core/core.func	if command -v npm &>/dev/null; then
+vendor/core/core/core.func	rm -rf /root/.npm/_cacache /root/.npm/_logs 2>/dev/null || true
+vendor/core/core/core.func	apt-get update >>"$logfile" 2>&1 || rc=$?
+vendor/core/core/core.func	msg_warn "apt-get update exited with code ${rc} after 3 attempts — some repositories may have failed."
+vendor/core/core/core.func	command -v apt-get >/dev/null 2>&1 || return 0
+vendor/core/core/core.func	added="$(LC_ALL=C comm -13 <(printf '%s\n' "${_CS_CONFFILE_BASELINE:-}") <(_cs_conffile_list) 2>/dev/null)"
+vendor/core/core/core.func	$STD apt-get install -y whiptail || {
+vendor/core/core/dev-mode.func	printf '  %-14s %s\n' "bash" "${BASH_VERSION%%(*}"
+vendor/core/core/dev-mode.func	printf '  %-14s %s\n' "curl" "$(curl --version 2>/dev/null | head -1 | awk '{print $2}' || echo absent)"
+vendor/core/core/dev-mode.func	[trace]="Bash command tracing"
+vendor/core/core/dev-mode.func	[motd]="Early SSH/MOTD setup"
+vendor/core/core/error_handler.func	npm | npx | pnpm | yarn | yarnpkg | bun | corepack | node)
+vendor/core/core/error_handler.func	uv | pip | pip3 | pipx | python | python3)
+vendor/core/core/error_handler.func	curl) echo "curl" ;;
+vendor/core/core/error_handler.func	APT | DPKG) echo "apt|apt-get|apt-cache|aptitude|dpkg|dpkg-query|dpkg-reconfigure" ;;
+vendor/core/core/error_handler.func	Node.js | npm/Node.js | npm/pnpm/yarn) echo "node|npm|npx|pnpm|yarn|corepack|bun" ;;
+vendor/core/core/error_handler.func	Python) echo "python|python3|pip|pip3|pipx|uv|uvx" ;;
+vendor/core/core/error_handler.func	git) echo "git" ;;
+vendor/core/core/error_handler.func	_eh_info "Provisioned by setup_nodejs via NODE_MODULE. To carry on now: npm install -g ${missing}"
+vendor/core/core/error_handler.func	[[ "$command" =~ (npm|pnpm|yarn|node|vite|turbo) ]] && node_build="true"
+vendor/core/core/error_handler.func	_eh_warn "APT dependency conflict detected. A required package is not available or is the wrong version for this system."
+vendor/core/core/error_handler.func	_eh_warn "Hint: Run 'apt-get install -f' inside the container or check that all required repositories are configured for your distribution."
+vendor/core/core/error_handler.func	elif grep -qE "ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_LOCKFILE_CONFIG_MISMATCH|npm ERR! code ELOCKVERIFY" <<<"$tail_txt"; then
+vendor/core/core/error_handler.func	_eh_warn "APT repository signature error detected."
+vendor/core/core/error_handler.func	_eh_warn "Hint: A repository GPG key may be missing, expired, or the keyring file is not yet present (/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc etc.)."
+vendor/core/core/error_handler.func	elif grep -qE "Could not resolve|Failed to fetch|Unable to connect|Name or service not known|Network is unreachable|curl.*resolve" <<<"$tail_txt"; then
+vendor/core/core/error_handler.func	_eh_warn "APT or dpkg lock conflict detected."
+vendor/core/core/error_handler.func	elif [[ -n "${BASH_EXECUTION_STRING:-}" && (-z "$src" || "$src" == "main" || "$src" == "bash" || "$src" == "environment") ]]; then
+vendor/core/host/preflight.func	done < <(pvesm status -content rootdir 2>/dev/null | awk 'NR>1')
+vendor/core/host/preflight.func	enterprise_files=$(grep -rlE '^\s*deb\s+https://enterprise\.proxmox\.com' /etc/apt/sources.list.d/ 2>/dev/null || true)
+vendor/core/host/preflight.func	echo -e "    ${TAB}${INFO} Run: apt-get install pve-container"
+vendor/core/host/preflight.func	echo -e "    ${TAB}${INFO} Run: apt-get install lxc-pve"
+vendor/core/host/preflight.func	pve_container_cand=$(apt-cache policy pve-container 2>/dev/null | awk '/Candidate:/ {print $2}') || true
+vendor/core/host/preflight.func	lxc_pve_cand=$(apt-cache policy lxc-pve 2>/dev/null | awk '/Candidate:/ {print $2}') || true
+vendor/core/host/preflight.func	http_code=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://download.proxmox.com/images/system/" 2>/dev/null) || http_code="000"
+vendor/core/host/preflight.func	count=$(pveam list "$storage_name" 2>/dev/null | awk 'NR>1' | wc -l)
+vendor/core/host/preflight.func	done < <(pvesm status -content vztmpl 2>/dev/null | awk 'NR>1 {print $1}')
+vendor/core/host/preflight.func	if pveam list "$storage_name" 2>/dev/null | awk '{print $1}' | grep -qE "^${storage_name}:vztmpl/${search_pattern}[._-]"; then
+vendor/core/host/preflight.func	done < <(pvesm status -content vztmpl 2>/dev/null | awk 'NR>1 {print $1}')
+vendor/core/host/preflight.func	echo -e "${INFO} Documentation: ${BL}${COMMUNITY_SCRIPTS_WEBSITE_URL:-https://community-scripts.org}/docs${CL}"
+vendor/core/lxc/install.func	PKG_MANAGER="" # apt, apk, dnf, yum, zypper, emerge
+vendor/core/lxc/install.func	. /etc/os-release
+vendor/core/lxc/install.func	PKG_MANAGER="apt"
+vendor/core/lxc/install.func	PKG_MANAGER="apt"
+vendor/core/lxc/install.func	PKG_MANAGER="apt"
+vendor/core/lxc/install.func	PKG_MANAGER="apt"
+vendor/core/lxc/install.func	PKG_MANAGER="apt"
+vendor/core/lxc/install.func	PKG_MANAGER="apk"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="yum"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	PKG_MANAGER="dnf"
+vendor/core/lxc/install.func	_cs_source_func "$rel"
+vendor/core/lxc/install.func	if ! command -v curl &>/dev/null; then
+vendor/core/lxc/install.func	printf "\r\e[2K%b" '\033[93m Setup Source \033[m' >&2
+vendor/core/lxc/install.func	if command -v apt-get &>/dev/null; then
+vendor/core/lxc/install.func	apt-get update &>/dev/null && apt-get install -y curl &>/dev/null
+vendor/core/lxc/install.func	elif command -v apk &>/dev/null; then
+vendor/core/lxc/install.func	apk update &>/dev/null && apk add curl &>/dev/null
+vendor/core/lxc/install.func	elif command -v dnf &>/dev/null; then
+vendor/core/lxc/install.func	dnf install -y curl &>/dev/null
+vendor/core/lxc/install.func	elif command -v yum &>/dev/null; then
+vendor/core/lxc/install.func	yum install -y curl &>/dev/null
+vendor/core/lxc/install.func	zypper install -y curl &>/dev/null
+vendor/core/lxc/install.func	pacman -Sy --noconfirm curl &>/dev/null
+vendor/core/lxc/install.func	emerge --quiet --getbinpkg --usepkg net-misc/curl &>/dev/null ||
+vendor/core/lxc/install.func	emerge --quiet net-misc/curl &>/dev/null
+vendor/core/lxc/install.func	command -v curl >/dev/null || _bootstrap_die "Missing application downloader"
+vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apt" ]] && ! command -v apt-get &>/dev/null; then
+vendor/core/lxc/install.func	msg_warn "PKG_MANAGER='apt' but apt-get not found (OS: ${OS_TYPE:-unknown}) — re-detecting"
+vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apk" ]] && ! command -v apk &>/dev/null; then
+vendor/core/lxc/install.func	msg_warn "PKG_MANAGER='apk' but apk not found (OS: ${OS_TYPE:-unknown}) — re-detecting"
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/install.func	$STD apt-get -o Acquire::Retries=3 update || {
+vendor/core/lxc/install.func	msg_error "APT update failed. Check configured sources, DNS and network."
+vendor/core/lxc/install.func	apk)
+vendor/core/lxc/install.func	$STD apk update || {
+vendor/core/lxc/install.func	msg_error "APK update failed. Check configured sources, DNS and network."
+vendor/core/lxc/install.func	dnf)
+vendor/core/lxc/install.func	if [[ -f /etc/dnf/dnf.conf ]] && ! grep -q 'max_parallel_downloads' /etc/dnf/dnf.conf; then
+vendor/core/lxc/install.func	echo 'max_parallel_downloads=10' >>/etc/dnf/dnf.conf
+vendor/core/lxc/install.func	if [[ "${OS_TYPE:-}" == "openeuler" ]] && ls /etc/yum.repos.d/*.repo &>/dev/null 2>&1; then
+vendor/core/lxc/install.func	if grep -ql 'repo\.openeuler\.org\|repo\.openeuler\.openatom\.cn' /etc/yum.repos.d/*.repo 2>/dev/null; then
+vendor/core/lxc/install.func	"https://ftp.agdsn.de/openeuler/"               # Germany (TU Dresden)
+vendor/core/lxc/install.func	"https://mirrors.dotsrc.org/openeuler/"         # Denmark
+vendor/core/lxc/install.func	"https://mirror.accum.se/mirror/openeuler.org/" # Sweden
+vendor/core/lxc/install.func	"https://ftp.belnet.be/mirror/openeuler/"       # Belgium
+vendor/core/lxc/install.func	"https://ftp.agdsn.de/openeuler/"
+vendor/core/lxc/install.func	"https://mirrors.dotsrc.org/openeuler/"
+vendor/core/lxc/install.func	"https://ftp.belnet.be/mirror/openeuler/"
+vendor/core/lxc/install.func	"https://mirror.freedif.org/openEuler/"   # Singapore
+vendor/core/lxc/install.func	"https://linux.domainesia.com/openeuler/" # Indonesia
+vendor/core/lxc/install.func	"https://mirrors.aliyun.com/openeuler/"   # China (fast in SEA)
+vendor/core/lxc/install.func	"https://mirrors.aliyun.com/openeuler/"
+vendor/core/lxc/install.func	"https://mirrors.huaweicloud.com/openeuler/"
+vendor/core/lxc/install.func	"https://mirror.freedif.org/openEuler/"
+vendor/core/lxc/install.func	"https://ftp.agdsn.de/openeuler/"
+vendor/core/lxc/install.func	"https://mirrors.dotsrc.org/openeuler/"
+vendor/core/lxc/install.func	if curl -sf --head --max-time 3 "$_m" &>/dev/null; then
+vendor/core/lxc/install.func	s|https?://repo\.openeuler\.openatom\.cn/|${_oe_mirror}|g"              /etc/yum.repos.d/*.repo
+vendor/core/lxc/install.func	$STD dnf makecache
+vendor/core/lxc/install.func	yum)
+vendor/core/lxc/install.func	$STD yum makecache
+vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apt" ]] && ! command -v apt-get &>/dev/null; then
+vendor/core/lxc/install.func	msg_warn "PKG_MANAGER='apt' but apt-get not found (OS: ${OS_TYPE:-unknown}) — re-detecting"
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/install.func	$STD apt-get -o Dpkg::Options::="--force-confold" -y dist-upgrade
+vendor/core/lxc/install.func	apk)
+vendor/core/lxc/install.func	$STD apk -U upgrade
+vendor/core/lxc/install.func	dnf)
+vendor/core/lxc/install.func	$STD dnf -y upgrade
+vendor/core/lxc/install.func	yum)
+vendor/core/lxc/install.func	$STD yum -y update
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/install.func	$STD apt-get install -y "${packages[@]}"
+vendor/core/lxc/install.func	apk)
+vendor/core/lxc/install.func	$STD apk add --no-cache "${packages[@]}"
+vendor/core/lxc/install.func	dnf)
+vendor/core/lxc/install.func	$STD dnf install -y "${packages[@]}"
+vendor/core/lxc/install.func	yum)
+vendor/core/lxc/install.func	$STD yum install -y "${packages[@]}"
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/install.func	$STD apt-get remove -y "${packages[@]}"
+vendor/core/lxc/install.func	apk)
+vendor/core/lxc/install.func	$STD apk del "${packages[@]}"
+vendor/core/lxc/install.func	dnf)
+vendor/core/lxc/install.func	$STD dnf remove -y "${packages[@]}"
+vendor/core/lxc/install.func	yum)
+vendor/core/lxc/install.func	$STD yum remove -y "${packages[@]}"
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/install.func	$STD apt-get autoremove -y
+vendor/core/lxc/install.func	$STD apt-get autoclean
+vendor/core/lxc/install.func	apk)
+vendor/core/lxc/install.func	$STD apk cache clean
+vendor/core/lxc/install.func	dnf)
+vendor/core/lxc/install.func	$STD dnf autoremove -y
+vendor/core/lxc/install.func	$STD dnf clean all
+vendor/core/lxc/install.func	yum)
+vendor/core/lxc/install.func	$STD yum clean all
+vendor/core/lxc/install.func	msg_warn "/etc was ${_etc_mode}, which stops apt and every other service resolving names - set to $(stat -c '%a' /etc)"
+vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apt" ]]; then
+vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apt" && "${CACHER:-}" == "yes" && -z "${HTTP_PROXY:-${http_proxy:-}}" ]]; then
+vendor/core/lxc/install.func	echo 'Acquire::http::Proxy-Auto-Detect "/usr/local/bin/apt-proxy-detect.sh";' >/etc/apt/apt.conf.d/00aptproxy
+vendor/core/lxc/install.func	_proxy_url="http://${_proxy_raw}:${_proxy_port}"
+vendor/core/lxc/install.func	cat <<EOF >/usr/local/bin/apt-proxy-detect.sh
+vendor/core/lxc/install.func	if nc -w1 -z "${_proxy_host}" ${_proxy_port}; then
+vendor/core/lxc/install.func	chmod +x /usr/local/bin/apt-proxy-detect.sh
+vendor/core/lxc/install.func	local PROFILE_FILE="/etc/profile.d/00_lxc-details.sh"
+vendor/core/lxc/install.func	echo -e "${GATEWAY:-}${YW:-}Provided by: ${GN:-}community-scripts ORG ${YW:-}| GitHub: ${GN:-}https://github.com/community-scripts/ProxmoxVE${CL:-}"
+vendor/core/lxc/install.func	echo -e "${YW:-} Repository: ${GN:-}https://github.com/community-scripts/DevScripts${CL:-}"
+vendor/core/lxc/install.func	Repository: https://github.com/community-scripts/DevScripts
+vendor/core/lxc/install.func	if [[ ! -f /etc/ssh/sshd_config ]]; then
+vendor/core/lxc/install.func	msg_info "Installing SSH server"
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/install.func	apk)
+vendor/core/lxc/install.func	dnf | yum)
+vendor/core/lxc/install.func	msg_ok "Installed SSH server"
+vendor/core/lxc/install.func	local sshd_config="/etc/ssh/sshd_config"
+vendor/core/lxc/install.func	svc_restart sshd 2>/dev/null || svc_restart ssh 2>/dev/null || true
+vendor/core/lxc/install.func	for _f in /etc/profile.d/vte*.sh /etc/profile.d/vte*.csh; do
+vendor/core/lxc/install.func	cat >/etc/profile.d/00-lxc-term-size.sh <<'EOF'
+vendor/core/lxc/install.func	chmod +x /etc/profile.d/00-lxc-term-size.sh
+vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apk" ]] && ! command -v agetty &>/dev/null; then
+vendor/core/lxc/install.func	$STD apk add --no-cache --force-broken-world util-linux || true
+vendor/core/lxc/install.func	mkdir -p /root/.ssh
+vendor/core/lxc/install.func	echo "${SSH_AUTHORIZED_KEY}" >/root/.ssh/authorized_keys
+vendor/core/lxc/install.func	chmod 700 /root/.ssh
+vendor/core/lxc/install.func	chmod 600 /root/.ssh/authorized_keys
+vendor/core/lxc/install.func	apt)
+vendor/core/lxc/platform.func	if [[ -S /dev/incus/sock ]] || [[ -f /etc/profile.d/incus-motd.sh ]]; then
+vendor/core/pve/backend.func	if ! pct exec "$CTID" -- sh -c 'proxy="$1"; noproxy="$2"; cat > /etc/profile.d/90-http-proxy.sh <<EOF
+vendor/core/pve/backend.func	chmod 644 /etc/profile.d/90-http-proxy.sh' sh "$proxy" "$noproxy" >/dev/null 2>&1; then
+vendor/core/pve/backend.func	pct exec "$CTID" -- sh -c 'proxy="$1"; cat > /etc/apt/apt.conf.d/95http-proxy <<EOF
+vendor/core/pve/backend.func	EOF' sh "$proxy" >/dev/null 2>&1 || true
+vendor/core/pve/backend.func	pct exec "$CTID" -- mkdir -p /usr/local/share/ca-certificates >/dev/null 2>&1 || {
+vendor/core/pve/backend.func	if pct push "$CTID" "$cert" "/usr/local/share/ca-certificates/${cert_name}" >/dev/null 2>&1; then
+vendor/core/pve/backend.func	pct exec "$CTID" -- chmod 644 "/usr/local/share/ca-certificates/${cert_name}" >/dev/null 2>&1 || true
+vendor/core/pve/backend.func	local refresh_shell="bash"
+vendor/core/pve/backend.func	[[ "$var_os" == "alpine" ]] && refresh_shell="ash"
+vendor/core/pve/backend.func	if pct exec "$CTID" -- "$refresh_shell" -c 'command -v update-ca-certificates >/dev/null 2>&1 && update-ca-certificates' >/dev/null 2>&1; then
+vendor/core/pve/backend.func	gw="$(pct exec "$CTID" -- ip -4 route show default 2>/dev/null | awk '{print $3; exit}')" || gw=""
+vendor/core/pve/backend.func	dns="$(pct exec "$CTID" -- awk '/^nameserver/ {printf "%s ", $2}' /etc/resolv.conf 2>/dev/null)" || dns=""
+vendor/core/pve/backend.func	if [[ -n "$gw" ]] && ! pct exec "$CTID" -- ping -c 1 -W 2 "$gw" &>/dev/null; then
+vendor/core/pve/backend.func	if ! pct exec "$CTID" -- getent hosts "$host" &>/dev/null; then
+vendor/core/pve/backend.func	link="$(pct exec "$ctid" -- ip -br link show dev eth0 2>/dev/null | awk '{print $2}' || true)"
+vendor/core/pve/backend.func	_cs_shield_hangup pct exec "$CTID" -- true >/dev/null 2>&1 && return 1
+vendor/core/pve/backend.func	_pxs_file "install/$var_install.sh" >/dev/null || return 115
+vendor/core/pve/backend.func	pct exec "$CTID" -- mkdir -p "$root" &&
+vendor/core/pve/backend.func	pct exec "$CTID" -- chmod 700 "$root" &&
+vendor/core/pve/backend.func	pct push "$CTID" "$archive" "$root/pilot.tar" &&
+vendor/core/pve/backend.func	pct exec "$CTID" -- tar -xf "$root/pilot.tar" -C "$root" &&
+vendor/core/pve/backend.func	pct exec "$CTID" -- rm -f "$root/pilot.tar" &&
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -p -c '
+vendor/core/pve/backend.func	' bash "$PXS_ID"
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -f "${base}.failed" 2>/dev/null; then
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -f "${base}.done" 2>/dev/null; then
+vendor/core/pve/backend.func	pid="$(pct exec "$CTID" -- cat "${base}.pid" 2>/dev/null | tr -d '[:space:]')"
+vendor/core/pve/backend.func	if [[ "$pid" =~ ^[0-9]+$ ]] && ! pct exec "$CTID" -- kill -0 "$pid" 2>/dev/null; then
+vendor/core/pve/backend.func	pct exec "$CTID" -- test -f "${base}.failed" 2>/dev/null && return 1
+vendor/core/pve/backend.func	pct exec "$CTID" -- test -f "${base}.done" 2>/dev/null && return 0
+vendor/core/pve/backend.func	pct exec "$CTID" -- ps -eo pid,ppid,stat,etime,cmd 2>/dev/null | head -n 40
+vendor/core/pve/backend.func	out="$(pveam list "$TEMPLATE_STORAGE" 2>&1)" || rc=$?
+vendor/core/pve/backend.func	log_msg "[WARN] pveam list ${TEMPLATE_STORAGE} (exit ${rc}) does not show $1, ${path} is a valid archive: ${out##*$'\n'}"
+vendor/core/pve/backend.func	_cs_shield_hangup pveam download "$1" "$2"
+vendor/core/pve/backend.func	[[ -n "$last" ]] && msg_custom "ℹ️" "${YW}" "pveam: ${last}"
+vendor/core/pve/backend.func	! curl -fsI --connect-timeout 10 --max-time 20 -o /dev/null "http://${host}/images/system/"; then
+vendor/core/pve/backend.func	msg_custom "🔧" "${YW}" "Try it by hand: pveam download ${TEMPLATE_STORAGE} ${TEMPLATE}"
+vendor/core/pve/backend.func	read -r loc sum < <(awk -v t="$tpl" '
+vendor/core/pve/backend.func	if _cs_shield_hangup curl -q --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 15 --max-time 900 --retry 2 -o "$part" "https://download.proxmox.com/images/${loc}" &&
+vendor/core/pve/backend.func	eval "require PVE::LXC::Setup::$module; 1" or exit 2;
+vendor/core/pve/backend.func	exit 0 if eval { "PVE::LXC::Setup::$module"->new({}, $root, undef, sub {}); 1 };
+vendor/core/pve/backend.func	v="$(apt-cache policy pve-container 2>/dev/null | awk '/Candidate:/ {print $2}')"
+vendor/core/pve/backend.func	done < <(_pveam_available | awk '{print $2}' | sed -nE "s/^${os}-([0-9]+(\.[0-9]+)?)-standard_.*/\1/p" | sort -u -rV)
+vendor/core/pve/backend.func	msg_custom "🔧" "${YW}" "pve-container ${candidate} is available: run 'apt update && apt dist-upgrade' on the host, then retry."
+vendor/core/pve/backend.func	msg_custom "  " "${YW}" "(the post-pve-install tool can set one up), run 'apt update && apt dist-upgrade', then retry."
+vendor/core/pve/backend.func	[[ -n "$candidate" ]] && menu+=("upgrade" "Update the LXC stack to pve-container ${candidate} (apt dist-upgrade)")
+vendor/core/pve/backend.func	if ! DEBIAN_FRONTEND=noninteractive $STD apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade -y; then
+vendor/core/pve/backend.func	msg_error "The upgrade failed. Check the APT output above, then retry."
+vendor/core/pve/backend.func	msg_error "The upgrade left the Proxmox tools unusable. Run 'apt update && apt dist-upgrade' and reboot, then retry."
+vendor/core/pve/backend.func	export SSH_ROOT="${SSH}"
+vendor/core/pve/backend.func	ip_in_lxc=$(pct exec "$CTID" -- ip -4 addr show dev eth0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1) || true
+vendor/core/pve/backend.func	_ip6=$(pct exec "$CTID" -- ip -6 addr show dev eth0 scope global 2>/dev/null | awk '/inet6 / {print $2}' | cut -d/ -f1 | head -n1) || true
+vendor/core/pve/backend.func	if [ -n "$_no_dhcp" ] && [ -n "$_ip6" ] && pct exec "$CTID" -- ip -6 route show default | grep -q default; then
+vendor/core/pve/backend.func	local gid=$(pct exec "$CTID" -- getent group "$group" 2>/dev/null | cut -d: -f3)
+vendor/core/pve/backend.func	pct exec "$CTID" -- /bin/sh -c 'rel="v$(grep -oE "^[0-9]+\.[0-9]+" /etc/alpine-release 2>/dev/null)"; [ "$rel" = v ] && rel=latest-stable
+vendor/core/pve/backend.func	cat <<EOF >/etc/apk/repositories
+vendor/core/pve/backend.func	https://dl-cdn.alpinelinux.org/alpine/$rel/main
+vendor/core/pve/backend.func	https://dl-cdn.alpinelinux.org/alpine/$rel/community
+vendor/core/pve/backend.func	_cs_shield_hangup pct exec "$CTID" -- ash -c 'set -a; [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh; set +a; apk add bash newt curl openssh nano mc ncurses jq' >>"$BUILD_LOG" 2>&1 || {
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "set -a; [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh; set +a; ${_ct_env} apt-get update >/dev/null && apt-get install -y locales >/dev/null" || true
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -f /etc/locale.gen 2>/dev/null; then
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "${_ct_env} sed -i \"/$LANG/ s/^# //\" /etc/locale.gen"
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "${_ct_env} locale_line=\$(grep -v '^#' /etc/locale.gen | grep -E '^[a-zA-Z]' | awk '{print \$1}' | head -n 1) &&        echo LANG=\$locale_line >/etc/default/locale &&        locale-gen >/dev/null &&        export LANG=\$locale_line"
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -e "/usr/share/zoneinfo/$tz"; then
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "${_ct_env} tz='$tz'; ln -sf \"/usr/share/zoneinfo/\$tz\" /etc/localtime && echo \"\$tz\" >/etc/timezone || true"
+vendor/core/pve/backend.func	local _base_pkgs="sudo curl mc gnupg2 jq cron logrotate wget xz-utils bzip2 file less nano whiptail python3 perl lsof cpio"
+vendor/core/pve/backend.func	_base_pkgs+=" openssh-server wget gcc"
+vendor/core/pve/backend.func	out=$(apt-get update 2>&1)
+vendor/core/pve/backend.func	[[ "$out" == *"Could not get lock /var/lib/apt/lists/lock"* ]] || break
+vendor/core/pve/backend.func	[[ $install_exit_code -ne 0 ]] || _cs_shield_hangup pct exec "$CTID" -- bash -c "${_apt_update}; set -a; [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh; set +a; ${_ct_env} cs_apt_update && apt-get install -y ${_base_pkgs} 2>&1" >>"$BUILD_LOG" 2>&1 || if _apt_rc=$?; _pve_ct_gone_during_setup; then
+vendor/core/pve/backend.func	msg_error "apt-get base packages installation failed: another process in the container holds the package lists"
+vendor/core/pve/backend.func	msg_error "Failed to install base packages using configured APT sources"
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -e "/usr/share/zoneinfo/$tz"; then
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "ln -sf \"/usr/share/zoneinfo/$tz\" /etc/localtime && echo \"$tz\" >/etc/timezone || true"
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c '
+vendor/core/pve/backend.func	cat >/etc/profile.d/99-pve-console-term.sh <<'"'"'PROFILE'"'"'
+vendor/core/pve/backend.func	chmod 644 /etc/profile.d/99-pve-console-term.sh
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "command -v curl >/dev/null 2>&1 || (command -v dnf >/dev/null 2>&1 && dnf install -y curl >/dev/null 2>&1) || (command -v yum >/dev/null 2>&1 && yum install -y curl >/dev/null 2>&1)" || true
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "command -v curl >/dev/null 2>&1 || zypper -n install curl >/dev/null 2>&1" || true
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "command -v curl >/dev/null 2>&1 || pacman -Sy --noconfirm curl >/dev/null 2>&1" || true
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "command -v curl >/dev/null 2>&1 || emerge --quiet net-misc/curl >/dev/null 2>&1" || true
+vendor/core/pve/backend.func	msg_custom "   " "${YW}" "Follow it with: pct exec ${CTID} -- tail -f /root/.install-${SESSION_ID}.log"
+vendor/core/pve/backend.func	lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+vendor/core/pve/backend.func	exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
+vendor/core/pve/backend.func	pct exec "$CTID" -- rm -f "/root/.install-${SESSION_ID}.pid" "/root/.install-${SESSION_ID}.done" 2>/dev/null || true
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -f "$error_flag" 2>/dev/null; then
+vendor/core/pve/backend.func	install_exit_code=$(pct exec "$CTID" -- cat "$error_flag" 2>/dev/null | tr -d '[:space:]') || true
+vendor/core/pve/backend.func	pct exec "$CTID" -- rm -f "$error_flag" 2>/dev/null || true
+vendor/core/pve/backend.func	if [[ -z "$failed_cmd" ]] || ! declare -f _eh_command_is >/dev/null 2>&1 || _eh_command_is "$failed_cmd" "$(_eh_tools_for APT)"; then
+vendor/core/pve/backend.func	if [[ -f "$failure_log" ]] && grep -qiE 'dpkg|apt-get|apt\.conf|broken packages|unmet dependencies|E: Sub-process|E: Failed' "$failure_log"; then
+vendor/core/pve/backend.func	echo -e "  ${GN}${next_option})${CL} Repair APK state and re-run install (in-place)"
+vendor/core/pve/backend.func	echo -e "  ${GN}${next_option})${CL} Repair APT/DPKG state and re-run install (in-place)"
+vendor/core/pve/backend.func	echo -e "${TAB}${HOLD}${DGN}Setting up MOTD and SSH for debugging...${CL}"
+vendor/core/pve/backend.func	if _pxs_verify_guest && pct exec "$CTID" -- bash -p -c "
+vendor/core/pve/backend.func	source \"\$PXS_ROOT/lib/local.func\" || exit 115
+vendor/core/pve/backend.func	_cs_source_func lxc/install.func
+vendor/core/pve/backend.func	local ct_ip=$(pct exec "$CTID" ip a s dev eth0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1)
+vendor/core/pve/backend.func	echo -e "${BFR}${CM}${GN}MOTD/SSH ready - SSH into container: ssh root@${ct_ip}${CL}"
+vendor/core/pve/backend.func	echo -e "\n${TAB}${HOLD}${YW}Repairing APK state in container ${CTID}...${CL}"
+vendor/core/pve/backend.func	pct exec "$CTID" -- ash -c "
+vendor/core/pve/backend.func	apk fix 2>/dev/null || true
+vendor/core/pve/backend.func	apk cache clean 2>/dev/null || true
+vendor/core/pve/backend.func	apk update 2>/dev/null || true
+vendor/core/pve/backend.func	echo -e "${BFR}${CM}${GN}APK state repaired in container ${CTID}${CL}"
+vendor/core/pve/backend.func	echo -e "\n${TAB}${HOLD}${YW}Repairing APT/DPKG state in container ${CTID}...${CL}"
+vendor/core/pve/backend.func	pct exec "$CTID" -- bash -c "
+vendor/core/pve/backend.func	apt-get -f install -y 2>/dev/null || true
+vendor/core/pve/backend.func	apt-get clean 2>/dev/null
+vendor/core/pve/backend.func	apt-get update 2>/dev/null || true
+vendor/core/pve/backend.func	echo -e "${BFR}${CM}${GN}APT/DPKG state repaired in container ${CTID}${CL}"
+vendor/core/pve/backend.func	lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+vendor/core/pve/backend.func	exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
+vendor/core/pve/backend.func	pct exec "$CTID" -- rm -f "/root/.install-${SESSION_ID}.pid" "/root/.install-${SESSION_ID}.done" 2>/dev/null || true
+vendor/core/pve/backend.func	if pct exec "$CTID" -- test -f "$retry_error_flag" 2>/dev/null; then
+vendor/core/pve/backend.func	apt_retry_code=$(pct exec "$CTID" -- cat "$retry_error_flag" 2>/dev/null | tr -d '[:space:]') || true
+vendor/core/pve/backend.func	pct exec "$CTID" -- rm -f "$retry_error_flag" 2>/dev/null || true
+vendor/core/pve/backend.func	msg_ok "Installation completed successfully after APT repair!"
+vendor/core/pve/backend.func	msg_error "Installation still failed after APT repair (exit code: ${apt_retry_code})"
+vendor/core/pve/backend.func	local video_gid=$(pct exec "$CTID" -- sh -c "getent group video 2>/dev/null | cut -d: -f3")
+vendor/core/pve/backend.func	local render_gid=$(pct exec "$CTID" -- sh -c "getent group render 2>/dev/null | cut -d: -f3")
+vendor/core/pve/backend.func	pct exec "$CTID" -- sh -c "groupadd -r video 2>/dev/null || true" >/dev/null 2>&1
+vendor/core/pve/backend.func	video_gid=$(pct exec "$CTID" -- sh -c "getent group video 2>/dev/null | cut -d: -f3")
+vendor/core/pve/backend.func	pct exec "$CTID" -- sh -c "groupadd -r render 2>/dev/null || true" >/dev/null 2>&1
+vendor/core/pve/backend.func	render_gid=$(pct exec "$CTID" -- sh -c "getent group render 2>/dev/null | cut -d: -f3")
+vendor/core/pve/backend.func	pct exec "$CTID" -- sh -c "
+vendor/core/pve/backend.func	done < <(_pvesm_status "$CONTENT" 2>/dev/null | awk 'NR>1')
+vendor/core/pve/backend.func	done < <(pvesm status 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1, $2}')
+vendor/core/pve/backend.func	done < <(_pvesm_status "$CONTENT" | awk 'NR>1')
+vendor/core/pve/backend.func	read -r vg pool < <(awk -v s="$storage" '
+vendor/core/pve/backend.func	read -r data meta < <(LC_ALL=C lvs --noheadings --nosuffix -o data_percent,metadata_percent "${vg}/${pool}" 2>/dev/null) || return 0
+vendor/core/pve/backend.func	pkg_cand() { apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}'; }
+vendor/core/pve/backend.func	mapfile -t _local_vers < <(
+vendor/core/pve/backend.func	pveam list "$TEMPLATE_STORAGE" 2>/dev/null |
+vendor/core/pve/backend.func	mapfile -t _online_vers < <(
+vendor/core/pve/backend.func	mapfile -t _fb_local < <(
+vendor/core/pve/backend.func	pveam list "$TEMPLATE_STORAGE" 2>/dev/null |
+vendor/core/pve/backend.func	mapfile -t _fb_online < <(
+vendor/core/pve/backend.func	mapfile -t _local_vers < <(
+vendor/core/pve/backend.func	pveam list "$TEMPLATE_STORAGE" 2>/dev/null |
+vendor/core/pve/backend.func	mapfile -t _online_vers < <(
+vendor/core/pve/backend.func	echo "  note        : option 1 runs host apt update + apt dist-upgrade"
+vendor/core/pve/backend.func	echo "  [1] Run host upgrade now (recommended). WARNING: this runs apt dist-upgrade and updates all packages on your host!"
+vendor/core/pve/backend.func	echo "  [1] Run host upgrade now (recommended). WARNING: this runs apt dist-upgrade and updates all packages on your host!"
+vendor/core/pve/backend.func	if DEBIAN_FRONTEND=noninteractive $STD apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade -y; then
+vendor/core/pve/backend.func	echo -e "${TAB}  apt update && apt dist-upgrade -y"
+vendor/core/pve/backend.func	msg_error "Upgrade failed. Please check APT output."
+vendor/core/pve/backend.func	msg_custom "📖" "${YW}" "See https://pve.proxmox.com/wiki/Storage for storage configuration details."
+vendor/core/pve/backend.func	msg_custom "📖" "${YW}" "See: https://pve.proxmox.com/wiki/Storage"
+vendor/core/pve/backend.func	msg_custom "🔗" "${YW}" "Help: https://github.com/community-scripts/ProxmoxVE/discussions"
+vendor/core/pve/backend.func	mapfile -t LOCAL_TEMPLATES < <(
+vendor/core/pve/backend.func	pveam list "$TEMPLATE_STORAGE" 2>/dev/null |
+vendor/core/pve/backend.func	msg_warn "Template catalog update timed out (possible network/DNS issue). Run 'pveam update' manually to diagnose."
+vendor/core/pve/backend.func	_pveam_update || msg_warn "Could not update template catalog (pveam update failed)"
+vendor/core/pve/backend.func	mapfile -t ONLINE_TEMPLATES < <(_list_templates "$TEMPLATE_SEARCH" "$TEMPLATE_PATTERN")
+vendor/core/pve/backend.func	echo -e "${TAB}  pveam update && pveam available -section system | grep '${PCT_OSTYPE}-'"
+vendor/core/pve/backend.func	mapfile -t AVAILABLE_VERSIONS < <(
+vendor/core/pve/backend.func	mapfile -t LOCAL_TEMPLATES < <(
+vendor/core/pve/backend.func	pveam list "$TEMPLATE_STORAGE" 2>/dev/null |
+vendor/core/pve/backend.func	mapfile -t ONLINE_TEMPLATES < <(
+vendor/core/pve/backend.func	echo -e "${TAB}  pveam update && pveam available -section system | grep '${PCT_OSTYPE}-'"
+vendor/core/pve/backend.func	echo -e "${TAB}  pveam update && pveam available -section system | grep '${PCT_OSTYPE}-'"
+vendor/core/pve/backend.func	echo -e "${TAB}  pveam update && pveam available -section system | grep '${PCT_OSTYPE}-'"
+vendor/core/pve/backend.func	msg_custom "🔧" "${YW}" "Enable a Proxmox VE package repository, run 'apt update && apt dist-upgrade' on the host, then retry."
+vendor/core/pve/backend.func	echo -e "${TAB}  apt update && apt dist-upgrade -y"
+vendor/core/pve/backend.func	pct exec "$CTID" -- "$@"
+vendor/core/pve/backend.func	echo "pct exec ${CTID} -- $*"
+vendor/core/pve/backend.func	IP=$(pct exec "$CTID" -- ip -4 addr show dev eth0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1 || true)
+vendor/core/pve/backend.func	[[ -n "$IP" ]] || IP=$(pct exec "$CTID" -- ip -6 addr show dev eth0 scope global 2>/dev/null | awk '/inet6 / {print $2}' | cut -d/ -f1 | head -n1 || true)
+vendor/core/pve/vm-core.func	_cs_source_func host/validate.func
+vendor/core/pve/vm-core.func	_cs_source_func vm/common.func
+vendor/core/pve/vm-core.func	load_api_functions() { _cs_source_func api/api.func; }
+vendor/core/pve/vm-core.func	declare -f setup_cloud_init >/dev/null || _cs_source_func vm/cloud-init.func
+vendor/core/pve/vm-core.func	done < <(_cs_header_slugs "${1:-$APP}")
+vendor/core/pve/vm-core.func	eval "${err_trap:-trap - ERR}"
+vendor/core/pve/vm-core.func	if ! declare -f explain_exit_code >/dev/null 2>&1 && declare -f _cs_source_func >/dev/null 2>&1; then
+vendor/core/pve/vm-core.func	_cs_source_func "api/exitcodes.func" 2>/dev/null || true
+vendor/core/pve/vm-core.func	curl "$@" >/dev/null 2>>/tmp/curl_error.log
+vendor/core/pve/vm-core.func	curl "$@" 2>>/tmp/curl_error.log
+vendor/core/pve/vm-core.func	2) msg_error "Curl init failed: $target" ;;
+vendor/core/pve/vm-core.func	*) msg_error "Curl failed with code $exit_code: $target" ;;
+vendor/core/pve/vm-core.func	if [[ "$(ps -p $$ -o comm=)" != "bash" ]]; then
+vendor/core/pve/vm-core.func	msg_error "Your default shell is currently not set to Bash. To use these scripts, please switch to the Bash shell."
+vendor/core/pve/vm-core.func	exit 103 # shell is not Bash
+vendor/core/pve/vm-core.func	echo -e "\n ${YWB}Visit https://github.com/asylumexp/Proxmox for ARM64 support. \n"
+vendor/core/pve/vm-core.func	if whiptail --backtitle "Proxmox VE Helper Scripts" --defaultno --title "SSH DETECTED" --yesno "It's suggested to use the Proxmox shell instead of SSH, since SSH can create issues while gathering variables. Would you like to proceed with using SSH?" 10 62; then
+vendor/core/pve/vm-core.func	msg_error "Install it with: apt-get install -y whiptail"
+vendor/core/pve/vm-core.func	if ! _vm_download "$url" "$part" "$(basename "$target")" ||
+vendor/core/pve/vm-core.func	read -r before part < <(_vm_root_fs "$src")
+vendor/core/pve/vm-core.func	read -r after _ < <(_vm_root_fs "$out")
+vendor/core/pve/vm-core.func	command -v virt-customize >/dev/null 2>&1 && return 0
+vendor/core/pve/vm-core.func	$STD apt-get update || true
+vendor/core/pve/vm-core.func	if ! $STD apt-get install -y libguestfs-tools; then
+vendor/core/pve/vm-core.func	msg_warn "Importing the image unmodified - virt-customize is unavailable"
+vendor/core/pve/vm-core.func	_vm_customize "sshd password login" "$image" --run-command      "[ -f /etc/ssh/sshd_config ] || exit 0
+vendor/core/pve/vm-core.func	sed -i 's/^#*PermitRootLogin.*/PermitRootLogin ${root_login}/;s/^#*PasswordAuthentication.*/PasswordAuthentication ${pw_auth}/' /etc/ssh/sshd_config"
+vendor/core/pve/vm-core.func	if [[ -n "$kb" ]] && read -r layout variant keymap < <(_vm_guest_keymap "$kb"); then
+vendor/core/pve/vm-core.func	if virt-customize -q -a "$image" "$@" >"$log" 2>&1; then
+vendor/core/pve/vm-core.func	command -v virt-customize >/dev/null 2>&1 || return 0
+vendor/core/pve/vm-core.func	command -v virt-customize >/dev/null 2>&1 || return 0
+vendor/core/pve/vm-core.func	done < <(pvesm status -content images 2>/dev/null | awk 'NR>1')
+vendor/core/pve/vm-core.func	done < <(awk 'NR>1 && $3 == "active" {print $1, $2}' <<<"$storage_status")
+vendor/core/pve/vm-core.func	grep -vxF -f <(printf '%s\n' "$before") | tail -n 1)" || volume=""
+vendor/core/ui/advanced.func	done < <(awk '/^vnet:/{print $2}' /etc/pve/sdn/vnets.cfg 2>/dev/null)
+vendor/core/ui/advanced.func	if PW1=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"          --title "ROOT PASSWORD"          --ok-button "Next" --cancel-button "Back"          --passwordbox "\nSet Root Password (needed for root ssh access)\n\nLeave blank for automatic login (no password)" 12 58          3>&1 1>&2 2>&3); then
+vendor/core/ui/advanced.func	if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"          --title "APT CACHER PROXY"          --ok-button "Next" --cancel-button "Back"          $apt_cacher_default_flag          --yesno "\nUse APT Cacher-NG proxy?\n\nSpeeds up package downloads by caching them locally.\nRequires apt-cacher-ng running on your network.\n\n(App default: ${var_apt_cacher:-no})" 14 62; then
+vendor/core/ui/advanced.func	if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"            --title "APT CACHER IP"            --inputbox "\nEnter APT Cacher-NG IP or URL:\n(e.g. 192.168.1.10, http://host, https://host:443)" 12 62 "$_apt_cacher_ip"            3>&1 1>&2 2>&3); then
+vendor/core/ui/advanced.func	if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"            --title "HTTP PROXY URL"            --inputbox "\nEnter HTTP proxy URL:\n(e.g. http://proxy.local:8080)" 12 62 "$_http_proxy"            3>&1 1>&2 2>&3); then
+vendor/core/ui/advanced.func	APT Cacher: $apt_display
+vendor/core/ui/advanced.func	[[ "$APT_CACHER" == "yes" ]] && echo -e "${INFO}${BOLD}${DGN}APT Cacher: ${BGN}$APT_CACHER_IP${CL}"
+vendor/core/ui/build-ui.func	_build_ui_source() { _cs_source_func "$1"; }
+vendor/core/ui/build-ui.func	_cs_source_func "host/preflight.func"
+vendor/core/ui/defaults.func	mapfile -t versions < <(_list_os_versions "$ostype")
+vendor/core/ui/defaults.func	pveam list "$TEMPLATE_STORAGE" 2>/dev/null | grep -q "/${ostype}-${want}-"; then
+vendor/core/ui/defaults.func	done < <(printf '%s\n' "${versions[@]}" | sort -rV)
+vendor/core/ui/defaults.func	_check_url="http://${APT_CACHER_IP}:${_check_port}"
+vendor/core/ui/defaults.func	if ! curl -s --connect-timeout 2 "${_check_url}" >/dev/null 2>&1; then
+vendor/core/ui/defaults.func	msg_warn "APT Cacher configured but not reachable at ${_check_url}"
+vendor/core/ui/defaults.func	msg_custom "⚠️" "${YW}" "Disabling APT Cacher for this installation"
+vendor/core/ui/defaults.func	msg_ok "APT Cacher verified at ${_check_url}"
+vendor/core/ui/defaults.func	SSH=${var_ssh:-"no"}
+vendor/core/ui/defaults.func	msg_warn "Invalid APT Cacher address '$var_val' in $file, ignoring"
+vendor/core/ui/defaults.func	*'$('* | *'`'* | *';'* | *'&'* | *'<('*)
+vendor/core/ui/defaults.func	_ssh="${SSH:-no}"
+vendor/core/ui/defaults.func	done < <(printf '%s\n' "${!_own[@]}" | sort)
+vendor/core/ui/menu.func	/^(ssh-(rsa|ed25519)|ecdsa-sha2-nistp256|sk-(ssh-ed25519|ecdsa-sha2-nistp256))[[:space:]]+/ {print; next}
+vendor/core/ui/menu.func	match($0, /(ssh-(rsa|ed25519)|ecdsa-sha2-nistp256|sk-(ssh-ed25519|ecdsa-sha2-nistp256))[[:space:]]+/)
+vendor/core/ui/menu.func	if command -v ssh-keygen >/dev/null 2>&1; then
+vendor/core/ui/menu.func	fp="$(printf '%s\n' "$key" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')"
+vendor/core/ui/menu.func	done < <(ssh_extract_keys_from_file "$f")
+vendor/core/ui/menu.func	cand+=(/root/.ssh/authorized_keys /root/.ssh/authorized_keys2)
+vendor/core/ui/menu.func	cand+=(/root/.ssh/*.pub)
+vendor/core/ui/menu.func	cand+=(/etc/ssh/authorized_keys /etc/ssh/authorized_keys.d/*)
+vendor/core/ui/menu.func	IFS=$'\0' read -r -d '' -a _def_files < <(ssh_discover_default_files && printf '\0')
+vendor/core/ui/menu.func	ssh_key_mode=$(whiptail --backtitle "$backtitle" --title "SSH KEY SOURCE" --menu        "Provision SSH keys for root:" 14 72 4        "found" "Select from detected keys (${default_key_count})"        "manual" "Paste a single public key"        "folder" "Scan another folder (path or glob)"        "none" "No keys" 3>&1 1>&2 2>&3) || exit_script
+vendor/core/ui/menu.func	ssh_key_mode=$(whiptail --backtitle "$backtitle" --title "SSH KEY SOURCE" --menu        "No host keys detected; choose manual/none:" 12 72 2        "manual" "Paste a single public key"        "none" "No keys" 3>&1 1>&2 2>&3) || exit_script
+vendor/core/ui/menu.func	SSH_AUTHORIZED_KEY="$(whiptail --backtitle "$backtitle"        --inputbox "Paste one SSH public key line (ssh-ed25519/ssh-rsa/...)" 10 72 --title "SSH Public Key" 3>&1 1>&2 2>&3)"
+vendor/core/ui/menu.func	glob_path=$(whiptail --backtitle "$backtitle"        --inputbox "Enter a folder or glob to scan (e.g. /root/.ssh/*.pub)" 10 72 --title "Scan Folder/Glob" 3>&1 1>&2 2>&3)
+vendor/core/ui/menu.func	if (whiptail --backtitle "$backtitle" --defaultno --title "SSH ACCESS" --yesno "Enable root SSH access?" 10 58); then
+vendor/core/ui/menu.func	SSH="yes"
+vendor/core/ui/menu.func	SSH="no"
+vendor/core/ui/menu.func	mismatch_detail="Your container runs ${cur_os} ${cur_ver}, which is newer than what this script now targets (${rec_os} ${rec_ver}).\n\nThe target was likely lowered on purpose, e.g. because ${APP:-the app} had problems on newer OS versions - check the GitHub issues for ${APP:-this app} for details.\n\nContinuing on ${cur_ver} often still works, but isn't guaranteed. If you are unsure, ask in our Discord (https://discord.gg/3AnUqsXnmK) before continuing."
+vendor/core/ui/menu.func	remediation="This script now targets the older ${rec_os} ${rec_ver}. Check the GitHub issues for ${APP:-this app}, or ask in Discord (https://discord.gg/3AnUqsXnmK) if you are unsure"
+vendor/core/ui/validate.func	local profile_file="${PROFILE_FILE:-/etc/profile.d/00_lxc-details.sh}"
+vendor/core/ui/validate.func	[[ "${SSH:-no}" != "yes" ]] && return 0
+vendor/core/ui/validate.func	msg_info "Installing selected SSH keys into CT ${CTID}"
+vendor/core/ui/validate.func	pct exec "$CTID" -- sh -c 'mkdir -p /root/.ssh && chmod 700 /root/.ssh' || {
+vendor/core/ui/validate.func	msg_error "prepare /root/.ssh failed"
+vendor/core/ui/validate.func	pct push "$CTID" "$SSH_KEYS_FILE" /root/.ssh/authorized_keys >/dev/null 2>&1 ||
+vendor/core/ui/validate.func	pct exec "$CTID" -- sh -c "cat > /root/.ssh/authorized_keys" <"$SSH_KEYS_FILE" || {
+vendor/core/ui/validate.func	pct exec "$CTID" -- sh -c 'chmod 600 /root/.ssh/authorized_keys' || true
+vendor/core/ui/validate.func	msg_ok "Installed SSH keys into CT ${CTID}"
+vendor/core/ui/validate.func	msg_warn "No SSH keys to install (skipping)."
+vendor/core/ui/validate.func	local re='(ssh-(rsa|ed25519)|ecdsa-sha2-nistp256|sk-(ssh-ed25519|ecdsa-sha2-nistp256))'
+vendor/core/ui/validate.func	cand+=(/root/.ssh/authorized_keys /root/.ssh/authorized_keys2)
+vendor/core/ui/validate.func	cand+=(/root/.ssh/*.pub)
+vendor/core/ui/validate.func	cand+=(/etc/ssh/authorized_keys /etc/ssh/authorized_keys.d/*)
+vendor/core/ui/validate.func	if ((${#files[@]} == 0)) && [[ -r /root/.ssh/authorized_keys ]]; then
+vendor/core/ui/validate.func	if grep -E -q "$re" /root/.ssh/authorized_keys; then
+vendor/core/ui/validate.func	files+=(/root/.ssh/authorized_keys)
+vendor/core/ui/validate.func	total=$((total + $(grep -E -c "$re" /root/.ssh/authorized_keys || echo 0)))
+vendor/core/vm/cloud-init.func	grep -E '^(ssh-(rsa|ed25519|dss|ecdsa)|ecdsa-sha2-)' "$file" 2>/dev/null || true
+vendor/core/vm/cloud-init.func	cand+=(/root/.ssh/authorized_keys /root/.ssh/authorized_keys2)
+vendor/core/vm/cloud-init.func	cand+=(/root/.ssh/*.pub)
+vendor/core/vm/cloud-init.func	cand+=(/etc/ssh/authorized_keys /etc/ssh/authorized_keys.d/*)
+vendor/core/vm/cloud-init.func	if command -v ssh-keygen >/dev/null 2>&1; then
+vendor/core/vm/cloud-init.func	fp="$(printf '%s\n' "$key" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')"
+vendor/core/vm/cloud-init.func	done < <(_ci_ssh_extract_keys_from_file "$f")
+vendor/core/vm/cloud-init.func	IFS=$'\0' read -r -d '' -a _def_files < <(_ci_ssh_discover_files && printf '\0')
+vendor/core/vm/cloud-init.func	ssh_key_mode=$(whiptail --backtitle "$backtitle" --title "SSH KEY SOURCE" --menu        "Provision SSH keys for Cloud-Init VM:" 14 72 4        "found" "Select from detected keys (${default_key_count})"        "manual" "Paste a single public key"        "folder" "Scan another folder (path or glob)"        "none" "No SSH keys (password auth only)" 3>&1 1>&2 2>&3) || return 1
+vendor/core/vm/cloud-init.func	ssh_key_mode=$(whiptail --backtitle "$backtitle" --title "SSH KEY SOURCE" --menu        "No host keys detected. Choose:" 12 72 3        "manual" "Paste a single public key"        "folder" "Scan another folder (path or glob)"        "none" "No SSH keys (password auth only)" 3>&1 1>&2 2>&3) || return 1
+vendor/core/vm/cloud-init.func	selection=$(whiptail --backtitle "$backtitle" --title "SELECT SSH KEYS"        --checklist "Select one or more keys to import:" 20 140 10 "${CI_SSH_CHOICES[@]}" 3>&1 1>&2 2>&3) || return 1
+vendor/core/vm/cloud-init.func	echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}SSH Keys: ${BGN}${imported} key(s) selected${CL}"
+vendor/core/vm/cloud-init.func	pubkey=$(whiptail --backtitle "$backtitle" --title "PASTE SSH PUBLIC KEY"        --inputbox "Paste your SSH public key (ssh-rsa, ssh-ed25519, etc.):" 10 76 3>&1 1>&2 2>&3) || return 1
+vendor/core/vm/cloud-init.func	echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}SSH Keys: ${BGN}1 key added manually${CL}"
+vendor/core/vm/cloud-init.func	echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}SSH Keys: ${BGN}none (empty input)${CL}"
+vendor/core/vm/cloud-init.func	glob_path=$(whiptail --backtitle "$backtitle" --title "SCAN FOLDER/GLOB"        --inputbox "Enter a folder or glob to scan (e.g. /root/.ssh/*.pub):" 10 72 3>&1 1>&2 2>&3) || return 1
+vendor/core/vm/cloud-init.func	echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}SSH Keys: ${BGN}${imported} key(s) from folder${CL}"
+vendor/core/vm/cloud-init.func	echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}SSH Keys: ${BGN}none (password auth only)${CL}"
+vendor/core/vm/cloud-init.func	if whiptail --backtitle "Proxmox VE Helper Scripts" --title "SSH KEY ONLY" --defaultno --yesno      "Sign in with the SSH key only?\n\nYes: no password is set and SSH refuses password logins. The console has no login either; without the key the way back in is a password set under VM > Cloud-Init.\n\nNo: the password you entered, or a generated one, stays." 15 64; then
+vendor/core/vm/cloud-init.func	echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}Password: ${BGN}none (SSH key only)${CL}"
+vendor/core/vm/cloud-init.func	_ci_msg_info "SSH keys imported from: $CLOUDINIT_SSH_KEYS"
+vendor/core/vm/cloud-init.func	_ci_msg_warn "The SSH keys in $CLOUDINIT_SSH_KEYS could not be imported"
+vendor/core/vm/cloud-init.func	_ci_msg_warn "SSH key only needs an imported key; a password is set so the VM stays reachable"
+vendor/core/vm/cloud-init.func	Password: $(case "$cipassword_source" in (chosen) echo "(the one you entered - not stored here)" ;; (none) echo "none - sign in with your SSH key" ;; (*) echo "${cipassword}" ;; esac)
+vendor/core/vm/cloud-init.func	SSH Access (if keys configured):
+vendor/core/vm/cloud-init.func	ssh ${ciuser}@<vm-ip>
+vendor/core/vm/cloud-init.func	- User, Password, SSH Keys
+vendor/core/vm/cloud-init.func	if ! (whiptail --backtitle "Proxmox VE Helper Scripts" --title "CLOUD-INIT"        --yesno "Enable Cloud-Init for VM configuration?\n\nCloud-Init allows automatic configuration of:\n• User accounts and passwords\n• SSH keys\n• Network settings (DHCP/Static)\n• DNS configuration\n\nYou can also configure these settings later in Proxmox UI." 16 68); then
+vendor/core/vm/cloud-init.func	echo -e "${TAB:-  }${DGN:-}Password: ${BGN:-}${CLOUDINIT_PASSWORD:-none (SSH key only)}${CL:-}"
+vendor/core/vm/cloud-init.func	echo "  Password: ${CLOUDINIT_PASSWORD:-none (SSH key only)}"
+vendor/core/vm/cloud-init.func	if timeout 10 ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null        "${CLOUDINIT_USER:-root}@${vm_ip}" "cloud-init status --wait" 2>/dev/null; then
+vendor/core/vm/cloud-init.func	eval "$_OLD_SET_STATE"
+vendor/core/vm/common.func	jq | curl | pv | unzip | zstd | bzip2 | gzip | openssl | wget | rsync) echo "$1" ;;
+vendor/core/vm/common.func	virt-customize | virt-resize | virt-filesystems | guestfish) echo libguestfs-tools ;;
+vendor/core/vm/common.func	if ! command -v apt-get >/dev/null 2>&1; then
+vendor/core/vm/common.func	${STD:-} apt-get update || true
+vendor/core/vm/common.func	if ! ${STD:-} apt-get install -y "${pkgs[@]}"; then
+vendor/core/vm/common.func	printf "ExecStartPost=/bin/sh -c 'mkdir -p /var/lib/community-scripts && touch %s'\n" "$marker"
+vendor/core/vm/common.func	code="$(curl "${opts[@]}" "$url" 2>/dev/null)" || code="000"
+vendor/core/vm/common.func	_vm_download() {
+vendor/core/vm/common.func	curl -q --proto "=https" --proto-redir "=https" -f#SL --retry 3 --retry-delay 5 -C - -o "$part" "$url" || rc=$?
+vendor/core/vm/common.func	msg_error "Failed to download ${name} (curl exit ${rc}${why})"
+vm/docker-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+vm/docker-vm.sh	_cs_source_func pve/vm-core.func
+vm/docker-vm.sh	echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/20261209-2687/debian-${OS_VERSION}-generic-${arch}-20261209-2687.qcow2"
+vm/docker-vm.sh	echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/20261209-2687/debian-${OS_VERSION}-nocloud-${arch}-20261209-2687.qcow2"
+vm/docker-vm.sh	echo "https://cloud-images.ubuntu.com/$OS_CODENAME/$build/$OS_CODENAME-server-cloudimg-$arch.img"
+vm/docker-vm.sh	$STD apt-get -qq install lsb-release dhcpcd-base -y 2>/dev/null || true
+vm/docker-vm.sh	DOCKER_SETUP=$(_pxs_file install/docker-guest.sh) || exit 115
+vm/docker-vm.sh	if virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
+vm/docker-vm.sh	msg_info "Finalizing image (hostname, SSH config)"
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config" >/dev/null 2>&1 || true
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config" >/dev/null 2>&1 || true
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d" >/dev/null 2>&1 || true
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf << EOF
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "mkdir -p /etc/systemd/system/getty@tty1.service.d" >/dev/null 2>&1 || true
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf << EOF
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/install-docker.service << "DOCKERSERVICE"
+vm/docker-vm.sh	ExecStart=/bin/bash /root/install-docker.sh firstboot
+vm/haos-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+vm/haos-vm.sh	_cs_source_func pve/vm-core.func
+vm/haos-vm.sh	URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
