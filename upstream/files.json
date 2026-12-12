@@ -1,0 +1,188 @@
+[
+  {
+    "file": "ct/adguard.sh",
+    "source": "ct/adguard.sh",
+    "blob": "b6acf5c61d1aefe2cdf3368138479c6c544269dc",
+    "mode": "100644"
+  },
+  {
+    "file": "install/adguard-install.sh",
+    "source": "install/adguard-install.sh",
+    "blob": "5880d9b3125eb3c679598e5525bb7ae1fb49f231",
+    "mode": "100644"
+  },
+  {
+    "file": "LICENSE",
+    "source": "LICENSE",
+    "blob": "0ade3a5a2d5675020ba3e9b9b7f1ffda01cb6269",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/api/api.func",
+    "source": "api/api.func",
+    "blob": "3c30e19e9b6bbc4b4af9c802f792f3bbaa3fcc6d",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/api/errorlog.func",
+    "source": "api/errorlog.func",
+    "blob": "26c783e62103eb7a4013d570272b887105752bea",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/api/exitcodes.func",
+    "source": "api/exitcodes.func",
+    "blob": "6eb899ffafbe094133796f5fa9f27b729df64797",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/core/build.func",
+    "source": "core/build.func",
+    "blob": "d44b83051eb9da604f3356f72a77917574b9569c",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/core/core.func",
+    "source": "core/core.func",
+    "blob": "67be1ba1dd09ebd7ed67c2ec860ebaf8a1eb5dfc",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/core/dev-mode.func",
+    "source": "core/dev-mode.func",
+    "blob": "88067aaa5aff50dbb594829e75b59cd066d32dc4",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/core/error_handler.func",
+    "source": "core/error_handler.func",
+    "blob": "e72f108142cbc1af76869716db8784af7aa08a10",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/headers/ct/adguard",
+    "source": "headers/ct/adguard",
+    "blob": "2332df179d88aeda6b26ffaa7c95dfc130fbea02",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/headers/vm/docker",
+    "source": "headers/vm/docker",
+    "blob": "907ffbaef623ec14f875349fe3aa6b871ba9b62d",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/headers/vm/homeassistantos",
+    "source": "headers/vm/homeassistantos",
+    "blob": "892537b59cfec2a4bd3d9541c3a6b4cb148a4c3e",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/host/preflight.func",
+    "source": "host/preflight.func",
+    "blob": "3c9aca3e27408885efc5ff793c324d1aa6f2b9e8",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/host/validate.func",
+    "source": "host/validate.func",
+    "blob": "248eacc72deedf6cc3dd7ac8ccf4ebf64eccf355",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/lib/system.func",
+    "source": "lib/system.func",
+    "blob": "a0bfdda36e1c9e6b02262727e37f3c058110b021",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/lib/tools.func",
+    "source": "lib/tools.func",
+    "blob": "cf82aafdf9d2909543ab3e2fc42cb13b6cda728b",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/LICENSE",
+    "source": "LICENSE",
+    "blob": "886e5354a9ab4e5a6bd23cdac297ab06c6b619e2",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/lxc/install.func",
+    "source": "lxc/install.func",
+    "blob": "886e354cd8a5f156ee8ad08866059b7e56a8aeb3",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/lxc/platform.func",
+    "source": "lxc/platform.func",
+    "blob": "1469a4059be0f98df4e9f6fad1495565c53f1aaf",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/pve/backend.func",
+    "source": "pve/backend.func",
+    "blob": "172abaeb14c3c7e0594375886a253ec955bfdcad",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/pve/vm-core.func",
+    "source": "pve/vm-core.func",
+    "blob": "4218776a26bb6fab9bd65620fd035ae65158599a",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/ui/advanced.func",
+    "source": "ui/advanced.func",
+    "blob": "6dfa2a0ef02d8e4b985376397917f092f2fb250b",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/ui/build-ui.func",
+    "source": "ui/build-ui.func",
+    "blob": "beae5607cfab6d4395622cfa93d838c1bf3cd3d7",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/ui/defaults.func",
+    "source": "ui/defaults.func",
+    "blob": "9dee1dd9e36f0f859bb7fb5eb87c97f57798ab8d",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/ui/menu.func",
+    "source": "ui/menu.func",
+    "blob": "82b85f0ab5a50cf1d0987713f912d57afe3ab73e",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/ui/validate.func",
+    "source": "ui/validate.func",
+    "blob": "4f64c8474ccdda0e894157a713d77da932dc3bd0",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/vm/cloud-init.func",
+    "source": "vm/cloud-init.func",
+    "blob": "30b49468db01b47b22cd4820e494f7b0899ce7c6",
+    "mode": "100644"
+  },
+  {
+    "file": "vendor/core/vm/common.func",
+    "source": "vm/common.func",
+    "blob": "c62fe765080da13a84d7ffbc5bd041a7a40f4656",
+    "mode": "100644"
+  },
+  {
+    "file": "vm/docker-vm.sh",
+    "source": "vm/docker-vm.sh",
+    "blob": "7607ea69209a66d48eb1a61822192e42b7399eb6",
+    "mode": "100644"
+  },
+  {
+    "file": "vm/haos-vm.sh",
+    "source": "vm/haos-vm.sh",
+    "blob": "d0f4a9296e5a8bf54fe05ca8807a881abe565674",
+    "mode": "100644"
+  }
+]
