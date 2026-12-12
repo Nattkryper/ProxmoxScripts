@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-12",
+  "status": "investigation-only",
+  "imports": [],
+  "approved_releases": [],
+  "observed_sources": [
+    {
+      "repository": "https://github.com/community-scripts/ProxmoxVE",
+      "ref_observed": "refs/heads/main",
+      "commit": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+      "committed_utc": "2026-12-12T17:59:17Z",
+      "tree": "bc3879d4d72c20fcd8c18a67a032793b101a3bff",
+      "github_commit_verified": true,
+      "recursive_tree_entries": 1717,
+      "truncated": false,
+      "license": {
+        "path": "LICENSE",
+        "spdx": "MIT",
+        "copyright": "Copyright (c) 2021-2026 tteck | community-scripts ORG",
+        "git_blob": "0ade3a5a2d5675020ba3e9b9b7f1ffda01cb6269",
+        "sha256": "563a66b97b900a1b7b6918b0f9793ed5b22c38c0208c2b68a17c79b8c40f75ae"
+      },
+      "trace_blobs": {
+        "ct/adguard.sh": "b6acf5c61d1aefe2cdf3368138479c6c544269dc",
+        "install/adguard-install.sh": "5880d9b3125eb3c679598e5525bb7ae1fb49f231",
+        "vm/docker-vm.sh": "7607ea69209a66d48eb1a61822192e42b7399eb6",
+        "vm/haos-vm.sh": "d0f4a9296e5a8bf54fe05ca8807a881abe565674"
+      }
+    },
+    {
+      "repository": "https://github.com/community-scripts/core",
+      "ref_observed": "refs/heads/main",
+      "commit": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854",
+      "committed_utc": "2026-12-11T07:16:36Z",
+      "tree": "bfe87a18281db02c7dde143ed1eded615bd718d7",
+      "github_commit_verified": true,
+      "recursive_tree_entries": 1109,
+      "truncated": false,
+      "license": {
+        "path": "LICENSE",
+        "spdx": "MIT",
+        "copyright": "Copyright (c) 2026 Proxmox Helper Scripts (CE)",
+        "git_blob": "886e5354a9ab4e5a6bd23cdac297ab06c6b619e2",
+        "sha256": "df6e04b37dccb40c04e2c3c3eafd358c786eb3391d994a0c9a8692278007ccc3"
+      },
+      "trace_blobs": {
+        "core/build.func": "d44b83051eb9da604f3356f72a77917574b9569c",
+        "lxc/install.func": "886e354cd8a5f156ee8ad08866059b7e56a8aeb3",
+        "pve/backend.func": "172abaeb14c3c7e0594375886a253ec955bfdcad",
+        "pve/vm-core.func": "4218776a26bb6fab9bd65620fd035ae65158599a"
+      }
+    }
+  ]
+}

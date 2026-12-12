@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.func text eol=lf
+*.LICENSE -text
+vendor/core/headers/** -text
+vendor/core/LICENSE -text
+LICENSE -text
