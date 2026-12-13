@@ -6,39 +6,41 @@ An independently maintained downstream of Proxmox Community Scripts. We keep the
 
 Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
 
-### Short command for repeat use
+### One-time setup for pxs1
 
-After the one-time setup below, open the menu with
-
-```bash
-pxs1
-```
-
-<details>
-<summary>One-time setup per node</summary>
-
-Paste this block once. It checks the launcher SHA-256 before installing it for root. It keeps the older `pxs` pilot intact and refuses to overwrite `pxs1`. This copy stays pinned to v0.1.0. Every run verifies the downloaded release against the embedded YubiKey public key.
+Paste this block once per node, including nodes with the previous fixed v0.1.0 launcher. Setup verifies the launcher checksum and a live signed release before atomically installing the command for root. It accepts the previous official launcher or an identical copy, refuses unknown files and leaves `pxs` untouched.
 
 ```bash
 (
   set -e
   cd /usr/local/bin
-  f=$(mktemp .pxs.XXXXXXXXXX)
-  trap 'rm -f -- "$f"' EXIT
-  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.0/pxs -o "$f"
-  echo "4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c  $f" | sha256sum -c -
+  f=$(mktemp .pxs1.XXXXXXXX)
+  trap 'rm -f "$f"' EXIT
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/15027b4ee0f19b860e65d4ddbd1c0973e2d3b818/pxs1 -o "$f"
+  echo "92beb43d3aa9c48a82657df2b7b659c93af596d14101ac521d957e39bf8b2974  $f" | sha256sum -c -
+  if [[ -L pxs1 || -e pxs1 ]]; then
+    [[ -f pxs1 && ! -L pxs1 ]] || exit 1
+    cmp -s "$f" pxs1 || echo "4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c  pxs1" | sha256sum -c - || exit 1
+  fi
   chmod 700 "$f"
-  ln -T "$f" pxs1
+  "./$f" verify
+  mv -fT "$f" pxs1
 )
 ```
 
-Run `pxs1 verify` to verify without creating a guest. Use `pxs1 vaultwarden` or another app name to skip the selection menu.
+Then open the menu with
 
-**What happens after an update?** `pxs1 list` shows the five apps in v0.1.0. Adding guests to your node or pushing changes to GitHub leaves that menu unchanged. New installers and framework fixes require a new signed release and a deliberate launcher upgrade. Rerunning this setup will leave an existing `pxs1` untouched. Each run requires GitHub access, and installs also depend on the availability of external packages and images.
+```bash
+pxs1
+```
 
-</details>
+Use `pxs1 list`, `pxs1 verify` or an application name such as `pxs1 vaultwarden`. The signing key stays with the maintainer. No hardware key is needed on the node.
 
-### One paste without setup
+**Updates.** Each run asks [GitHub for the latest published release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Only stable version tags with a valid signature from the embedded key, matching verifier and verified bundle are accepted. Future compatible signed releases automatically supply the menu and framework. Pushing to main has no effect. Existing guests and their updaters stay unchanged. The launcher itself stays pinned.
+
+The node needs access to api.github.com and raw.githubusercontent.com. Network errors, API limits, missing signatures and invalid files stop the launch. There is no fallback. A private record in `/var/lib/pxs1/highest` prevents downgrades below the highest release verified on this node and detects changes to that version. Preserve this state. A new node starts at v0.1.0. An unavailable or stale discovery service can hide newer releases. Check withdrawals independently. See [release compatibility and key rotation](docs/signing.md).
+
+### Fixed v0.1.0 without setup
 
 ```bash
 (p=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.0/pxs) && [[ $(sha256sum <<<"$p") == 4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c* ]] && bash -pc "$p")
@@ -52,7 +54,7 @@ The launcher verifies the release with OpenSSH and asks for confirmation before 
 
 **Before deploying.** Restrict management access. Docker can allow automatic root console login or SSH password login. Claim the first Nginx Proxy Manager account privately on port 81. Replace Vaultwarden's localhost certificate before entering real credentials. See the [review](docs/pilot.md) for additional risks. Framework checks cannot establish third-party application privacy.
 
-### Download and verify
+### Download and verify v0.1.0
 
 Independently confirm the release key fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw` and check for withdrawals with the owner. Use a new private directory. This example stops after verification. For installation run `bash -p pxs menu` in that directory. Individual modes include `adguard`, `docker`, `haos`, `vaultwarden`, `nginxproxymanager` and `list`.
 

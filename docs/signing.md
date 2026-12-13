@@ -15,3 +15,12 @@ Use [Yubico's FIDO2 instructions](https://developers.yubico.com/SSH/Securing_SSH
 ## Trust and withdrawal
 
 Review the owner's current release status over a trusted channel before each deployment. A pinned offline verifier cannot learn about subsequent withdrawals. Stop on a withdrawn digest, an unrecognized fingerprint or a missing signature. Keep earlier immutable copies. For planned rotation sign a transition naming the new fingerprint with the old key and independently confirm the replacement. For loss or compromise, withdraw affected versions, publish the incident and confirm a replacement out of band. Never replace existing signed files. There is no previous signed production version for this first release. Use tested guest backups for recovery.
+
+
+## Publishing for the permanent launcher
+
+The installed [pxs1](../pxs1) checks GitHub's public latest-release metadata on demand. Use a new increasing stable tag like `v0.2.0` and publish it as the latest full release after owner review and signing. Keep drafts, previews and unsigned builds out of Latest. The launcher accepts the single advertised release or stops. It never searches older releases for a working copy.
+
+For each version update the version-specific manifest generation, signing pins and test fixtures. Place `manifest.json`, `manifest.json.sig` and `bundle.tar` under `release/<tag>/` in the tagged commit. Preserve the exact signed project, namespace, install-tested channel, authorization field, app registry, inventory format and verifier contract. Include the unchanged `tools/verify_release.py` and bind its hash in the signed manifest. Test with `python tests/launcher.py` and exercise the upgrade on a disposable node. Each run keeps the same verified files even if Latest changes during an install.
+
+The pinned launcher authenticates the manifest with its own public signer, checks the signed verifier digest against its own pin, verifies the bundle and runs the inventory checks before recording a version. Preserve the root-owned state directory across reinstalls. A compromised discovery service could withhold a release or replay an already trusted version. To recover from a defective build issue a corrected higher signed version. Changes to the trust key, verifier, channel, archive format or discovery interface require an independently verified launcher replacement. The launcher never updates its own trust anchor.
