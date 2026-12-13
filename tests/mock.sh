@@ -7,7 +7,9 @@ if command -v pveversion >/dev/null || command -v qm >/dev/null || command -v pc
   echo 'Run mocks away from real PVE tools' >&2
   exit 77
 fi
-[[ $# == 2 && -f $1/.mock-fixture && -f $1/SHA256SUMS && ! -e $1/.git ]] || exit 64
+[[ $# == 4 && -f $1/.mock-fixture && -f $1/SHA256SUMS && ! -e $1/.git ]] || exit 64
+extra_root="$PWD/$3"
+extra_id=$4
 cd "$1"
 PXS_ROOT=$PWD
 PXS_ID=$2
@@ -39,22 +41,93 @@ export DIAGNOSTICS=yes TELEMETRY_URL=https://invalid.example
 export COMMUNITY_SCRIPTS_CORE_URL=https://invalid.example
 verify_only() (source ./pilot.sh "$1" verify)
 verify_only "$PXS_ID"
+[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos' ]] || fail registry-list
 reject verify_only "$(printf '%064d' 0)"
+(
+  export PXS_ROOT="$extra_root" PXS_ID="$extra_id"
+  source lib/local.func
+  pxs_select example
+  [[ $PXS_ENTRY == ct/example.sh && $PXS_APP == example ]] || fail generic-ct
+  export NSAPP=example var_install=example-install var_os=debian
+  pxs_check_ct
+  var_os=alpine
+  reject pxs_check_ct
+  echo 'PASS second CT fixture selected without executing its scripts'
+)
 source lib/local.func
 [[ $COMMUNITY_SCRIPTS_CORE_DIR == "$PWD/vendor/core" ]] || fail roots
 reject _pxs_file ../pilot.sh
 reject _pxs_file install/unlisted.sh
-reject pxs_digest 'https://invalid.example'
-[[ $(pxs_digest https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz) == 756ec485* ]] || fail lock
+reject pxs_select unknown
+reject pxs_select ../adguard
+reject pxs_select update-docker
+reject pxs_select update-update-adguard
+ha_url=https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
 (
+  pxs_select haos
+  [[ $PXS_ENTRY == vm/haos-vm.sh && $(pxs_digest "$ha_url") == 756ec485* ]] || fail haos
+  reject pxs_digest 'https://invalid.example'
+)
+(
+  pxs_select docker
+  [[ $PXS_ENTRY == vm/docker-vm.sh && $PXS_EXTRA == guest ]] || fail docker
+  reject pxs_digest "$ha_url"
+)
+(
+  pxs_select update-adguard
+  [[ $PXS_ENTRY == ct/adguard.sh && $PXS_KIND == ct ]] || fail updater
+)
+(
+  pxs_select adguard
+  _cs_source_func lib/forge.func
+  msg_error() { :; }
+  arch_resolve() { echo "$mock_arch"; }
+  for mock_arch in amd64 arm64; do
+    asset=$(pxs_release_asset)
+    [[ $asset == "AdGuardHome_linux_$mock_arch.tar.gz" ]] || fail asset
+    pxs_digest "https://github.com/$PXS_REPO/releases/download/$PXS_TAG/$asset" >/dev/null
+  done
+  mock_arch=invalid
+  reject pxs_release_asset
+  mock_arch=amd64
+  dest="$PWD/stage/AdGuardHome"
+  reject fetch_and_deploy_gh_release AdGuardHome wrong/repo prebuild latest "$dest" "$asset"
+  reject fetch_and_deploy_gh_release AdGuardHome "$PXS_REPO" prebuild v0.0.1 "$dest" "$asset"
+  curl() { return 7; }
+  reject pxs_install_prebuild "$dest"
+  curl() { while [[ $1 != -o ]]; do shift; done; cp test.tar.gz "$2"; }
+  reject pxs_install_prebuild "$dest"
+  [[ ! -e $dest ]] || fail unverified-extraction
+  sum=$(sha256sum test.tar.gz | cut -d' ' -f1)
+  pxs_digest() { echo "$sum"; }
+  if ! command -v tar >/dev/null; then
+    tar() { tar.exe "$@"; }
+  fi
+  pxs_install_prebuild "$dest"
+  [[ -f $dest/AdGuardHome ]] || fail deploy
+  reject pxs_install_prebuild "$dest"
+  if compgen -G "$PWD/stage/.pxs.*" >/dev/null; then fail temp-cleanup; fi
+  echo 'PASS registry, lock isolation, shared prebuild download and integrity failures'
+)
+(
+  pxs_select adguard
   _cs_source_func core/build.func
   trap - EXIT ERR INT TERM HUP
   for fn in start advanced_settings build_container _pve_fetch_install_script run_os_setup explain_exit_code; do
     declare -F "$fn" >/dev/null || fail "$fn"
   done
-  export PXS_MODE=adguard NSAPP=adguard var_install=adguard-install
+  export var_os=debian PXS_MODE=adguard NSAPP=adguard var_install=adguard-install
   runtime_script_status_guard install
   reject runtime_script_status_guard update
+  var_os=alpine
+  runtime_script_status_guard install
+  var_os=unknown
+  reject runtime_script_status_guard install
+  var_os=debian
+  PXS_MODE=update-adguard
+  runtime_script_status_guard update
+  reject runtime_script_status_guard install
+  PXS_MODE=adguard
   _pve_fetch_install_script
   _cs_source_func host/preflight.func
   declare -F run_preflight_full >/dev/null || fail preflight

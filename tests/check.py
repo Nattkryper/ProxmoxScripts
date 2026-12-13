@@ -1,5 +1,6 @@
 """Offline regression checks. Use a full clone on a non-Proxmox machine."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -34,14 +35,14 @@ def require(ok, msg):
 def inspect(files):
     surface = []
     for name, data in sorted(files.items()):
-        if not name.endswith((".func", ".sh", ".lock")):
+        if not name.endswith((".func", ".sh", ".lock", ".tsv")):
             continue
         for number, line in enumerate(data.decode().replace("\\\n", " ").splitlines(), 1):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
             require(not DENY.search(line), f"Forbidden construct {name}:{number} {line}")
-            if SENSITIVE.search(line):
+            if name.endswith(".tsv") or SENSITIVE.search(line):
                 surface.append(f"{name}\t{line}")
     return "\n".join(surface) + "\n"
 
@@ -69,17 +70,64 @@ def provenance(files):
     print(f"PASS pristine provenance for {len(paths)} paths and both licenses", flush=True)
 
 
+def check_registry(files):
+    registry = files["policy/applications.tsv"].decode()
+    lock = files["policy/artifacts.lock"].decode()
+    apps = bundle.applications(registry)
+    urls = bundle.locked_urls(apps, lock)
+    require({"adguard", "docker", "haos"} <= apps.keys(), "missing pilot")
+    example = "sample\tct\tdebian\tsample\t-\t-\t-\t-\t-\n"
+    expanded = bundle.applications(registry + example)
+    require(expanded["sample"][0] == {"ct/sample.sh", "install/sample-install.sh",
+                                      "vendor/core/headers/ct/sample"}, "generic CT paths")
+    for bad in (registry + example * 2, example.replace("sample", "../escape"),
+                example.replace("debian", "debian;false"), example.replace("sample", "verify")):
+        try:
+            bundle.applications(bad)
+        except ValueError:
+            continue
+        raise AssertionError("accepted invalid registry")
+    for bad in (lock + lock, lock.replace("adguard\t", "docker\t", 1),
+                lock.replace("haos\t", "unknown\t", 1)):
+        try:
+            bundle.locked_urls(apps, bad)
+        except ValueError:
+            continue
+        raise AssertionError("accepted invalid or cross-app lock")
+    for path, data in files.items():
+        if path.startswith(("vendor/core/", "lib/")) and path.endswith(".func"):
+            require(b"adguard" not in data.lower(), f"app-specific framework {path}")
+    return urls
+
+
+def check_extension(work, base):
+    # Exercise a second CT without registering or running any new software.
+    root = base / "extension"
+    root.mkdir()
+    registry = work / "policy/applications.tsv"
+    candidates = {
+        "policy/applications.tsv": registry.read_bytes() + b"example\tct\tdebian\texample\t-\t-\t-\t-\t-\n",
+        "ct/example.sh": b"exit 97\n",
+        "install/example-install.sh": b"exit 98\n",
+        "lib/local.func": (work / "lib/local.func").read_bytes(),
+    }
+    inventory = ""
+    for name, data in candidates.items():
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_bytes(data)
+        inventory += f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+    (root / "SHA256SUMS").write_bytes(inventory.encode())
+    return root.relative_to(ROOT).as_posix(), hashlib.sha256(inventory.encode()).hexdigest()
+
+
 def check_artifacts(files, urls):
-    # Expand only the reviewed URL formats. Never source an installer in a test.
     docker = files["vm/docker-vm.sh"].decode()
-    adguard = files["install/adguard.func"].decode()
     haos = files["vm/haos-vm.sh"].decode()
     stable = re.search(r"^stable=([0-9.]+)$", haos, re.M)[1]
     expected = {re.search(r'^URL="([^"]+)"', haos, re.M)[1].replace("${BRANCH}", stable)}
-    version = re.search(r"^ADGUARD_VERSION=([0-9.]+)$", adguard, re.M)[1]
+    require(expected == urls["haos"], "HAOS pin")
+    expected = set()
     for arch in ("amd64", "arm64"):
-        expected.add(re.search(r'url="([^"]+)"', adguard)[1].replace(
-            "$ADGUARD_VERSION", version).replace("$(arch_resolve)", arch))
         for url in re.findall(r'echo "(https://cloud.debian.org/[^"]+)"', docker):
             for os_name, number in (("bookworm", "12"), ("trixie", "13")):
                 expected.add(url.replace("${OS_CODENAME}", os_name).replace(
@@ -88,7 +136,7 @@ def check_artifacts(files, urls):
         for os_name, date in re.findall(r"(\w+)\) build=(\d+)", docker):
             expected.add(ubuntu.replace("$OS_CODENAME", os_name).replace(
                 "$build", date).replace("$arch", arch))
-    require(expected == urls, f"artifact mismatch {expected ^ urls}")
+    require(expected == urls["docker"], "Docker pins")
 
 
 def check():
@@ -101,16 +149,9 @@ def check():
     surface = inspect(files)
     require(surface == Path("policy/execution.tsv").read_text(encoding="utf8"),
             "Network or execution surface changed. Inspect tests/check.py --report diff.")
-    urls = set()
-    for line in files["policy/artifacts.lock"].decode().splitlines():
-        digest, url = line.split()
-        size = 128 if url.startswith("https://cloud.debian.org/") else 64
-        require(re.fullmatch(f"[0-9a-f]{{{size}}}", digest) and url.startswith("https://")
-                and url not in urls, url)
-        urls.add(url)
+    urls = check_registry(files)
     check_artifacts(files, urls)
-    require(len(urls) == 17, "unexpected artifact set")
-    print(f"PASS telemetry, remote execution and {len(urls)} URL locks", flush=True)
+    print(f"PASS telemetry, remote execution and {sum(map(len, urls.values()))} URL locks", flush=True)
     scratch = ROOT / ".local"
     scratch.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=scratch) as temp:
@@ -136,8 +177,14 @@ def check():
         for script in scripts:
             subprocess.run(shell + ["-n", script.relative_to(ROOT).as_posix()], check=True)
         print(f"PASS Bash syntax for {len(scripts)} files", flush=True)
+        with tarfile.open(work / "test.tar.gz", "w:gz") as fixture:
+            entry = tarfile.TarInfo("./AdGuardHome/AdGuardHome")
+            payload = b"#!/bin/sh\nexit 87\n"
+            entry.mode, entry.size = 0o755, len(payload)
+            fixture.addfile(entry, io.BytesIO(payload))
         (work / ".mock-fixture").touch()
-        subprocess.run(shell + ["tests/mock.sh", work.relative_to(ROOT).as_posix(), candidate],
+        extension = check_extension(work, base)
+        subprocess.run(shell + ["tests/mock.sh", work.relative_to(ROOT).as_posix(), candidate, *extension],
                        check=True, timeout=120)
 
 

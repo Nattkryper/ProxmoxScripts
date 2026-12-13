@@ -1,17 +1,17 @@
-8798aa4d5fcda63ffe818fd6bc3b8ee5d8837fe2a7346bebc3bf21fc7ee3935094417e649bb08a5678fb9303b30b2bf18d147da56c2447563f2a21471c5a6adf  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-amd64-20261209-2687.qcow2
-8fb40c025a9684d3ab0176e14879f5943384550d10d008f6b6439c16a269109625ebfa26471de76ffef665361467dfac4de0ef79bb52357bd185e9c7006ed169  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-arm64-20261209-2687.qcow2
-644f6a0920e65145731615b3de5da3de0fa4e56ea50bbda9700abda6c68fbfcf0c387c2f9cfe478e6f396cbaa41088c56058cf0078cd2a480a856149b1f12106  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-amd64-20261209-2687.qcow2
-15f9b21985f6d7a70f92c64f3303729a8502df2ded6152ce9d8e6f62987374c3dac4a81a3baf8654b949620d5a1233cbf49e81b457421e90ab5a93db50a5ddae  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-arm64-20261209-2687.qcow2
-57c43b80ddfa1d097bbc97d4cade1b13e6804bbd292e529354a5abe492e43a4f9b215f38ec6229cd517621caa2970fba7905a3df5b7869de26faa42e5ad77795  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-amd64-20261209-2687.qcow2
-926d2b1d837b0ea2fbca66cebf07344f3510762e18f3d0a21c7688cc9992a6f099d0a4e5cd6ad28c8e0a45cc40f6849e5c9f46a61c392199ecade94a27bc92fc  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-arm64-20261209-2687.qcow2
-292846acb5d4b22a69f74b7f4e14ceeef2cfaf2208e1b66ee86b517faf5ba2c11e512bcb918604e4eb0e8a24385a804de79c6c44b8f9fe810dc70e45f9d4f3ef  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-nocloud-amd64-20261209-2687.qcow2
-a5a1e27abe0f8cfca60124022451653565b9a7aed04ba1fa9518eea9bb8bd2171471d178f7f332bf4cc7c9a2ada3b79170b35a86c130e5c48e5d4398f42fcaf5  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-nocloud-arm64-20261209-2687.qcow2
-28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d  https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-amd64.img
-acb311a9343b123eab094ffd2bc21ba29dea96a39d40f24f0aff3feef1492a89  https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-arm64.img
-04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94  https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-amd64.img
-50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e  https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-arm64.img
-77d19e53656f87c95f1f6c6be59c789083b3f77fa08f9d88011ee04085c61f87  https://cloud-images.ubuntu.com/jammy/20261109/jammy-server-cloudimg-amd64.img
-e429865ad84a083a84fdbd51bf6fd6e4174bbb1610ba0d72ca01014c656d45bc  https://cloud-images.ubuntu.com/jammy/20261109/jammy-server-cloudimg-arm64.img
-65272303eebdbf85f12a752e3c6e779c2761aa77f98ee03f9ff20134314fec2c  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_amd64.tar.gz
-811d8c8a0ef66cc2950b98b0becf62d2f065b0306d2d8b5fba4f60c763ea0835  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_arm64.tar.gz
-756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
+docker	8798aa4d5fcda63ffe818fd6bc3b8ee5d8837fe2a7346bebc3bf21fc7ee3935094417e649bb08a5678fb9303b30b2bf18d147da56c2447563f2a21471c5a6adf  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-amd64-20261209-2687.qcow2
+docker	8fb40c025a9684d3ab0176e14879f5943384550d10d008f6b6439c16a269109625ebfa26471de76ffef665361467dfac4de0ef79bb52357bd185e9c7006ed169  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-arm64-20261209-2687.qcow2
+docker	644f6a0920e65145731615b3de5da3de0fa4e56ea50bbda9700abda6c68fbfcf0c387c2f9cfe478e6f396cbaa41088c56058cf0078cd2a480a856149b1f12106  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-amd64-20261209-2687.qcow2
+docker	15f9b21985f6d7a70f92c64f3303729a8502df2ded6152ce9d8e6f62987374c3dac4a81a3baf8654b949620d5a1233cbf49e81b457421e90ab5a93db50a5ddae  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-arm64-20261209-2687.qcow2
+docker	57c43b80ddfa1d097bbc97d4cade1b13e6804bbd292e529354a5abe492e43a4f9b215f38ec6229cd517621caa2970fba7905a3df5b7869de26faa42e5ad77795  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-amd64-20261209-2687.qcow2
+docker	926d2b1d837b0ea2fbca66cebf07344f3510762e18f3d0a21c7688cc9992a6f099d0a4e5cd6ad28c8e0a45cc40f6849e5c9f46a61c392199ecade94a27bc92fc  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-arm64-20261209-2687.qcow2
+docker	292846acb5d4b22a69f74b7f4e14ceeef2cfaf2208e1b66ee86b517faf5ba2c11e512bcb918604e4eb0e8a24385a804de79c6c44b8f9fe810dc70e45f9d4f3ef  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-nocloud-amd64-20261209-2687.qcow2
+docker	a5a1e27abe0f8cfca60124022451653565b9a7aed04ba1fa9518eea9bb8bd2171471d178f7f332bf4cc7c9a2ada3b79170b35a86c130e5c48e5d4398f42fcaf5  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-nocloud-arm64-20261209-2687.qcow2
+docker	28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d  https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-amd64.img
+docker	acb311a9343b123eab094ffd2bc21ba29dea96a39d40f24f0aff3feef1492a89  https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-arm64.img
+docker	04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94  https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-amd64.img
+docker	50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e  https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-arm64.img
+docker	77d19e53656f87c95f1f6c6be59c789083b3f77fa08f9d88011ee04085c61f87  https://cloud-images.ubuntu.com/jammy/20261109/jammy-server-cloudimg-amd64.img
+docker	e429865ad84a083a84fdbd51bf6fd6e4174bbb1610ba0d72ca01014c656d45bc  https://cloud-images.ubuntu.com/jammy/20261109/jammy-server-cloudimg-arm64.img
+adguard	65272303eebdbf85f12a752e3c6e779c2761aa77f98ee03f9ff20134314fec2c  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_amd64.tar.gz
+adguard	811d8c8a0ef66cc2950b98b0becf62d2f065b0306d2d8b5fba4f60c763ea0835  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_arm64.tar.gz
+haos	756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz

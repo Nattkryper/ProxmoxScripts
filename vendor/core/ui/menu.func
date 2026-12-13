@@ -108,9 +108,6 @@ install_script() {
   maxkeys_check
   storage_content_check
 
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-active -q ping-instances.service; then
-    systemctl -q stop ping-instances.service
-  fi
 
   if declare -f get_next_container_identifier &>/dev/null; then
     NEXTID="$(get_next_container_identifier)"
@@ -632,9 +629,9 @@ msg_menu() {
 
 # Local release policy. No live status or add-on script discovery.
 runtime_script_status_guard() {
-  [[ $NSAPP == adguard && ${var_install:-} == adguard-install ]] || return 1
-  [[ $1 == install && $PXS_MODE == adguard ]] ||
-    [[ $1 == update && $PXS_MODE == update-adguard ]]
+  pxs_check_ct || return 115
+  [[ $1 == install && $PXS_MODE == "$PXS_APP" ]] ||
+    [[ $1 == update && $PXS_MODE == "update-$PXS_APP" ]]
 }
 check_container_os_guard() {
   local rec_os="${var_os:-}" rec_ver="${var_version:-}"

@@ -10,6 +10,7 @@
 
 [[ ${PXS_MODE:-} == docker ]] || exit 115
 source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
 _cs_source_func pve/vm-core.func
 load_functions
 
@@ -266,7 +267,8 @@ if [ "${USE_CLOUD_INIT:-no}" != "yes" ]; then
 fi
 
 DOCKER_PREINSTALLED=no
-DOCKER_SETUP=$(_pxs_file install/docker-guest.sh) || exit 115
+[[ $PXS_EXTRA == guest ]] || exit 115
+DOCKER_SETUP=$(_pxs_file "install/$PXS_APP-guest.sh") || exit 115
 msg_info "Installing Docker from its signed package repository"
 if virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
   DOCKER_PREINSTALLED=yes

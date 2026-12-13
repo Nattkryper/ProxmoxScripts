@@ -28,17 +28,56 @@ _cs_source_func() {
   source "$_module" || { echo "Failed loading $1" >&2; exit 115; }
 }
 
-# Only accept exact URL/digest pairs included in this candidate.
+# Select a single application from the verified registry. Only data is read.
+pxs_select() {
+  local mode=$1 name kind systems header extra repo tag asset binary rest
+  local wanted=${1#update-} count=0 registry
+  [[ $wanted =~ ^[a-z][a-z0-9-]*$ && $wanted != update-* ]] || return 115
+  registry=$(_pxs_file policy/applications.tsv) || return 115
+  while IFS=$'\t' read -r name kind systems header extra repo tag asset binary rest; do
+    [[ $name == "$wanted" ]] || continue
+    [[ -z $rest && -n $binary && $count == 0 ]] || return 115
+    count=1
+    case "$kind" in
+      ct)
+        [[ $systems =~ ^[a-z0-9]+(,[a-z0-9]+)*$ ]] || return 115
+        PXS_ENTRY="ct/$name.sh"
+        _pxs_file "install/$name-install.sh" >/dev/null || return 115
+        ;;
+      vm)
+        [[ $mode == "$name" ]] || return 115
+        PXS_ENTRY="vm/$name-vm.sh"
+        ;;
+      *) return 115 ;;
+    esac
+    _pxs_file "$PXS_ENTRY" >/dev/null || return 115
+    PXS_APP=$name PXS_KIND=$kind PXS_SYSTEMS=$systems PXS_HEADER=$header
+    PXS_REPO=$repo PXS_TAG=$tag PXS_ASSET=$asset PXS_BINARY=$binary
+    PXS_EXTRA=$extra
+  done <"$registry"
+  [[ $count == 1 ]] || { echo "Unregistered application: $mode" >&2; return 115; }
+  # Used by header rendering, guest provisioning and the forge helper.
+  export PXS_HEADER PXS_EXTRA PXS_REPO PXS_TAG PXS_ASSET PXS_BINARY
+  readonly PXS_APP PXS_KIND PXS_ENTRY PXS_SYSTEMS PXS_HEADER PXS_EXTRA
+  readonly PXS_REPO PXS_TAG PXS_ASSET PXS_BINARY
+}
+
+pxs_check_ct() {
+  [[ $PXS_KIND == ct && ${NSAPP:-} == "$PXS_APP" && ${var_install:-} == "$PXS_APP-install" ]] &&
+    [[ ${var_os:-} =~ ^[a-z0-9]+$ && ,$PXS_SYSTEMS, == *",$var_os,"* ]]
+}
+
+# Only accept exact URL/digest pairs belonging to the selected application.
 pxs_digest() {
-  local sum url
-  while read -r sum url; do
-    if [[ $url == "$1" && $sum =~ ^([a-f0-9]{64}|[a-f0-9]{128})$ ]]; then
-      printf '%s\n' "$sum"
-      return 0
-    fi
-  done <"$PXS_ROOT/policy/artifacts.lock"
-  echo "No locked artifact for $1" >&2
-  return 115
+  local owner sum url digest="" lock
+  lock=$(_pxs_file policy/artifacts.lock) || return 115
+  while read -r owner sum url; do
+    [[ $owner == "${PXS_APP:?}" && $url == "$1" ]] || continue
+    [[ -z $digest && $sum =~ ^([a-f0-9]{64}|[a-f0-9]{128})$ ]] || return 115
+    digest=$sum
+  done <"$lock"
+  [[ -n $digest ]] || { echo "No locked artifact for $1" >&2; return 115; }
+  printf '%s\n' "$digest"
 }
 
 pxs_verify() {

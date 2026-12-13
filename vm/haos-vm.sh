@@ -5,6 +5,7 @@
 
 [[ ${PXS_MODE:-} == haos ]] || exit 115
 source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
 _cs_source_func pve/vm-core.func
 load_functions
 

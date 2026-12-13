@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Copyright (c) 2021-2026 community-scripts ORG
+# License: MIT | https://raw.githubusercontent.com/community-scripts/core/main/LICENSE
+
+# Restricted downstream implementation for locked, single-directory prebuilds.
+# The registry, never a network API, resolves the upstream "latest" argument.
+pxs_release_asset() {
+  local arch
+  arch=$(arch_resolve) || return 115
+  [[ $arch == amd64 || $arch == arm64 ]] || return 115
+  printf '%s\n' "${PXS_ASSET//\{arch\}/$arch}"
+}
+
+pxs_install_prebuild() {
+  local asset
+  asset=$(pxs_release_asset) || return 115
+  fetch_and_deploy_gh_release "$PXS_BINARY" "$PXS_REPO" prebuild "$PXS_TAG" "$1" "$asset"
+}
+
+fetch_and_deploy_release() (
+  [[ $# == 8 && $1 == github && $4 == prebuild && -z $8 ]] || exit 115
+  local name=$2 repo=$3 tag=$5 dest=$6 asset=$7 url digest tmp expected
+  [[ $PXS_KIND == ct && $PXS_REPO != - && $repo == "$PXS_REPO" ]] || exit 115
+  [[ $name == "$PXS_BINARY" && $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || exit 115
+  [[ $tag == latest || $tag == "$PXS_TAG" ]] || exit 115
+  expected=$(pxs_release_asset) || exit 115
+  [[ $asset == "$expected" && $asset == *.tar.gz ]] || exit 115
+  [[ $dest == /*/"$name" && ! -e $dest && ! -L $dest ]] || exit 115
+  url="https://github.com/$repo/releases/download/$PXS_TAG/$asset"
+  digest=$(pxs_digest "$url") || exit 115
+  mkdir -p "${dest%/*}" || exit 115
+  tmp=$(mktemp -d "${dest%/*}/.pxs.XXXXXXXXXX") || exit 115
+  trap 'rm -rf -- "$tmp"' EXIT
+  if ! curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$tmp/download" "$url" ||
+      ! pxs_verify "$tmp/download" "$digest" ||
+      ! tar -xzf "$tmp/download" -C "$tmp" ||
+      [[ ! -d $tmp/$name || -L $tmp/$name || ! -f $tmp/$name/$name || -L $tmp/$name/$name || ! -x $tmp/$name/$name ]] ||
+      ! mv -T "$tmp/$name" "$dest"; then
+    msg_error "Verified deployment failed for $name"
+    exit 115
+  fi
+)
+
+fetch_and_deploy_gh_release() {
+  fetch_and_deploy_release github "$1" "$2" "${3:-tarball}" "${4:-latest}" "${5:-}" "${6:-}" "${7:-}"
+}

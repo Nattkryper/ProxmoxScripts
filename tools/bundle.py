@@ -4,17 +4,73 @@ import io
 import json
 from pathlib import Path
 import tarfile
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {"vendor/core/lib/system.func", "vendor/core/lib/tools.func"}
-ADDED = {"lib/local.func", "pilot.sh", "install/docker-guest.sh", "install/adguard.func",
-         "policy/artifacts.lock", "upstream/manifest.json", "upstream/files.json",
-         "NOTICE.md"}
+ADDED = {"lib/local.func", "pilot.sh", "vendor/core/lib/forge.func",
+         "policy/artifacts.lock", "policy/applications.tsv", "upstream/manifest.json",
+         "upstream/files.json", "NOTICE.md"}
+
+
+def applications(registry):
+    """Only explicitly registered applications enter an experimental bundle."""
+    apps = {}
+    for row in registry.splitlines():
+        slug, kind, systems, header, extra, repo, tag, asset, binary = row.split("\t")
+        if (not re.fullmatch("[a-z][a-z0-9-]*", slug) or slug in apps or
+                slug.startswith("update-") or slug in ("list", "verify") or
+                not re.fullmatch("[a-z0-9-]+", header)):
+            raise ValueError(f"Invalid application {slug}")
+        paths = {f"vendor/core/headers/{kind}/{header}"}
+        if kind == "ct" and re.fullmatch("[a-z0-9]+(,[a-z0-9]+)*", systems) and extra == "-":
+            paths.update((f"ct/{slug}.sh", f"install/{slug}-install.sh"))
+        elif kind == "vm" and systems == "-" and extra in ("guest", "-"):
+            paths.add(f"vm/{slug}-vm.sh")
+            if extra == "guest":
+                paths.add(f"install/{slug}-guest.sh")
+        else:
+            raise ValueError(f"Invalid application type or OS policy for {slug}")
+        urls = set()
+        if (repo, tag, asset, binary) != ("-",)*4:
+            if (kind != "ct" or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo, re.ASCII) or
+                    not re.fullmatch(r"v?\d+(\.\d+)+", tag, re.ASCII) or
+                    not re.fullmatch(r"[\w.-]*\{arch\}[\w.-]*\.tar\.gz", asset, re.ASCII) or
+                    not re.fullmatch(r"[A-Za-z0-9][\w.-]*", binary, re.ASCII) or
+                    any(".." in item for item in (repo, asset, binary))):
+                raise ValueError(f"Invalid release for {slug}")
+            urls = {f"https://github.com/{repo}/releases/download/{tag}/{asset.format(arch=a)}"
+                    for a in ("amd64", "arm64")}
+        apps[slug] = (paths, urls)
+    if not apps:
+        raise ValueError("Empty application registry")
+    return apps
+
+
+def locked_urls(apps, lock):
+    locked = {slug: set() for slug in apps}
+    for row in lock.splitlines():
+        slug, digest, url = row.split()
+        if (slug not in apps or url in locked[slug] or not url.startswith("https://") or
+                not re.fullmatch(r"[0-9a-f]{64}([0-9a-f]{64})?", digest)):
+            raise ValueError(f"Invalid lock for {slug}")
+        locked[slug].add(url)
+    for slug, (_, required) in apps.items():
+        if not required <= locked[slug]:
+            raise ValueError(f"Missing release pins for {slug}")
+    return locked
 
 
 def selection():
     inputs = json.loads((ROOT / "upstream/files.json").read_text(encoding="utf8"))
-    paths = ({entry["file"] for entry in inputs} - EXCLUDED) | ADDED
+    framework = {entry["file"] for entry in inputs
+                 if not entry["file"].startswith(("ct/", "vm/", "install/", "vendor/core/headers/"))}
+    policy = ROOT / "policy"
+    apps = applications((policy / "applications.tsv").read_text(encoding="utf8"))
+    locked_urls(apps, (policy / "artifacts.lock").read_text(encoding="utf8"))
+    paths = (framework - EXCLUDED) | ADDED
+    for selected, _ in apps.values():
+        paths.update(selected)
     for path in sorted(paths):
         source = ROOT / path
         if (not source.is_file() or source.resolve() != source or

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 [[ ${PXS_MODE:-} == adguard || ${PXS_MODE:-} == update-adguard ]] || exit 115
 source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
 _cs_source_func core/build.func
 # Copyright (c) 2021-2026 tteck
 # Author: tteck (tteckster)
@@ -47,18 +48,18 @@ update_alpine() {
   msg_ok "Updated Alpine Packages"
 
   msg_info "Updating AdGuard Home"
-  source "$PXS_ROOT/install/adguard.func" || exit 115
+  _cs_source_func lib/forge.func
   local version
   version=$(/opt/AdGuardHome/AdGuardHome --version) || exit 1
   [[ $version =~ v([0-9]+\.[0-9]+\.[0-9]+)([[:space:]]|$) ]] || exit 115
   version=${BASH_REMATCH[1]}
-  if [[ $version != "$ADGUARD_VERSION" ]]; then
-    [[ $(printf '%s\n' "$version" "$ADGUARD_VERSION" | sort -V | tail -1) == "$ADGUARD_VERSION" ]] ||
+  if [[ $version != "${PXS_TAG#v}" ]]; then
+    [[ $(printf '%s\n' "$version" "${PXS_TAG#v}" | sort -V | tail -1) == "${PXS_TAG#v}" ]] ||
       { msg_error "Refusing to downgrade AdGuard Home"; exit 115; }
     (
       tmp=$(mktemp -d) || exit 1
       trap 'rm -rf -- "$tmp"' EXIT
-      install_adguard_binary "$tmp" || exit 115
+      pxs_install_prebuild "$tmp/AdGuardHome" || exit 115
       cp "$tmp/AdGuardHome/AdGuardHome" /opt/AdGuardHome/.verified-binary &&
         chmod 0755 /opt/AdGuardHome/.verified-binary &&
         mv -f /opt/AdGuardHome/.verified-binary /opt/AdGuardHome/AdGuardHome

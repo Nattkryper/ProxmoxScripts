@@ -79,6 +79,10 @@ _cs_header_slugs() {
 get_header() {
   local app_type=${APP_TYPE:-vm}
   local slug file
+  if [[ -n ${PXS_HEADER:-} && -z ${1:-} ]]; then
+    cat "$COMMUNITY_SCRIPTS_CORE_DIR/headers/vm/$PXS_HEADER"
+    return
+  fi
   while read -r slug; do
     file="$COMMUNITY_SCRIPTS_CORE_DIR/headers/$app_type/$slug"
     if [[ -s $file ]]; then cat "$file"; return; fi
@@ -92,7 +96,7 @@ header_info() {
   # home-assistant-os instead of homeassistantos, and hid the word boundaries
   # get_header needs to drop a trailing version.
   local header_content
-  header_content=$(get_header "${1:-$APP}") || header_content=""
+  header_content=$(get_header "${1:-}") || header_content=""
 
   _cs_clear
   local term_width

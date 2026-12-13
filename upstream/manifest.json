@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "observed_on": "2026-12-12",
-  "status": "experimental-local",
+  "status": "experimental",
   "imports": [
     {
       "repository": "https://github.com/community-scripts/ProxmoxVE",
@@ -19,7 +19,25 @@
       "prefix": "vendor/core/",
       "inventory": "upstream/files.json",
       "pristine_commit": "623063f9b510cac1a5a5492df652af78379733a8",
-      "selection": "Only the listed blobs. Excludes workflows and all other paths."
+      "selection": "Only the listed blobs. Excludes workflows and all other paths.",
+      "excerpts": [
+        {
+          "source": "lib/forge.func",
+          "blob": "fc6ea9661c204c3bfd9419144c389103422babd8",
+          "lines": [
+            [
+              1,
+              3
+            ],
+            [
+              2690,
+              2692
+            ]
+          ],
+          "file": "vendor/core/lib/forge.func",
+          "description": "Original notice and GitHub wrapper. Downstream deployment supports locked prebuilds only."
+        }
+      ]
     }
   ],
   "approved_releases": [],

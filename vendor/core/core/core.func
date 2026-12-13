@@ -148,7 +148,7 @@ write_update_entrypoint() {
   local tmp
   [[ $PXS_ID =~ ^[0-9a-f]{64}$ && $PXS_ROOT == "/opt/proxmoxscripts/$PXS_ID" ]] || return 115
   tmp=$(mktemp /usr/bin/.update.XXXXXX) || return 1
-  printf '#!/bin/bash -p\nexec /bin/bash -p %q %q update-adguard\n' "$PXS_ROOT/pilot.sh" "$PXS_ID" >"$tmp" &&
+  printf '#!/bin/bash -p\nexec /bin/bash -p %q %q %q\n' "$PXS_ROOT/pilot.sh" "$PXS_ID" "update-$PXS_APP" >"$tmp" &&
     chmod 700 "$tmp" && mv -f "$tmp" /usr/bin/update
 }
 
@@ -1320,7 +1320,7 @@ _CS_FALLBACK_HEADER='   ______                                      _ __        
 get_header() {
   local app_name
   app_name=$(echo "${APP,,}" | tr -d ' ')
-  cat "$COMMUNITY_SCRIPTS_CORE_DIR/headers/${APP_TYPE:-ct}/$app_name"
+  cat "$COMMUNITY_SCRIPTS_CORE_DIR/headers/${APP_TYPE:-ct}/${PXS_HEADER:-$app_name}"
 }
 
 # ------------------------------------------------------------------------------

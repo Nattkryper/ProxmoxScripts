@@ -6,6 +6,7 @@
 # Source: https://adguard.com/ | Github: https://github.com/AdguardTeam/AdGuardHome
 
 source "${PXS_ROOT:?}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
 _cs_source_func lxc/install.func
 color
 verb_ip6
@@ -14,10 +15,10 @@ setting_up_container
 network_check
 update_os
 
-source "$PXS_ROOT/install/adguard.func" || exit 115
+_cs_source_func lib/forge.func
 
 setup_deb_based() {
-  install_adguard_binary || exit 115
+  pxs_install_prebuild /opt/AdGuardHome || exit 115
 
   msg_info "Creating Service"
   cat <<EOF >/etc/systemd/system/AdGuardHome.service
@@ -45,7 +46,7 @@ EOF
 }
 
 setup_alpine() {
-  install_adguard_binary || exit 115
+  pxs_install_prebuild /opt/AdGuardHome || exit 115
   msg_ok "Installed AdGuard Home"
 
   msg_info "Creating AdGuard Home Service"

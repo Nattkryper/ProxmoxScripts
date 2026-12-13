@@ -416,7 +416,7 @@ _pve_ct_gone_during_setup() {
 #
 # Check the selected guest entry point before creating a container.
 _pve_fetch_install_script() {
-  [[ ${var_install:-} == adguard-install ]] || return 115
+  pxs_check_ct || return 115
   _pxs_file "install/$var_install.sh" >/dev/null || return 115
   _pxs_file vendor/core/lxc/install.func >/dev/null || return 115
 }
@@ -729,7 +729,7 @@ lxc_os_support_check() {
 # ------------------------------------------------------------------------------
 build_container() {
   [[ -z "${var_post_install:-}" ]] || { msg_error "Host hooks are unavailable in the pilot"; exit 115; }
-  [[ ${var_install:-} == adguard-install && ${var_os:-debian} =~ ^(debian|alpine)$ ]] || exit 115
+  runtime_script_status_guard install || exit 115
   lxc_os_support_check
 
   NET_STRING="-net0 name=eth0,bridge=${BRG:-vmbr0}"
@@ -1625,9 +1625,9 @@ PROFILE
       msg_custom "   " "${YW}" "Follow it with: pct exec ${CTID} -- tail -f /root/.install-${SESSION_ID}.log"
     fi
     _CS_INSTALL_STARTED="$(date +%s)"
-    lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+    lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID PXS_MODE=$PXS_APP
 printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
-exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
+exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/$PXS_APP-install.sh"
     local lxc_exit=$?
 
     # The terminal went and took lxc-attach with it; the install inside did
@@ -1944,7 +1944,7 @@ exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
         if [[ "${DEV_MODE_MOTD:-false}" == "true" ]]; then
           echo -e "${TAB}${HOLD}${DGN}Setting up MOTD and SSH for debugging...${CL}"
           if _pxs_verify_guest && pct exec "$CTID" -- bash -p -c "
-              export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+              export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID PXS_MODE=$PXS_APP
               source \"\$PXS_ROOT/lib/local.func\" || exit 115
               _cs_source_func lxc/install.func
               declare -f motd_ssh >/dev/null 2>&1 && motd_ssh || true
@@ -2017,9 +2017,9 @@ exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
           _MSG_BLOCKS=()
           _CS_INSTALL_STARTED="$(date +%s)"
           _pxs_verify_guest || exit 115
-          lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID
+          lxc-attach -n "$CTID" -- bash -p -c "export PXS_ROOT=/opt/proxmoxscripts/$PXS_ID PXS_ID=$PXS_ID PXS_MODE=$PXS_APP
 printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
-exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/adguard-install.sh"
+exec /bin/bash -p /opt/proxmoxscripts/$PXS_ID/install/$PXS_APP-install.sh"
           local apt_retry_exit=$?
           if [[ "${_CS_HANGUP:-}" == "1" && $apt_retry_exit -ne 0 ]]; then
             _pve_wait_for_detached_install
@@ -3752,9 +3752,7 @@ ct_attach_volume() {
 # - Includes:
 #   * Community-Scripts logo
 #   * Application name
-#   * Links to GitHub, Discussions, Issues
-#   * Ko-fi donation badge
-# - Restarts ping-instances.service if present (monitoring)
+#   * Local candidate identity and attribution
 
 # ------------------------------------------------------------------------------
 description() {
@@ -3763,10 +3761,6 @@ description() {
 
   DESCRIPTION=$(pxs_description "$APP")
   pct set "$CTID" -description "$DESCRIPTION" || msg_warn "Could not write the container notes in Proxmox; the container itself is fine"
-  if [[ -f /etc/systemd/system/ping-instances.service ]]; then
-    systemctl start ping-instances.service 2>/dev/null ||
-      msg_warn "The monitoring service ping-instances would not start again (see: systemctl status ping-instances); the container itself is fine"
-  fi
 }
 
 # ==============================================================================
