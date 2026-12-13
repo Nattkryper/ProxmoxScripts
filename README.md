@@ -4,11 +4,47 @@ An independently maintained downstream of Proxmox Community Scripts. We keep the
 
 ## v0.1.0 · Signed fresh installs
 
-Open **Node → Shell** on Proxmox VE as root and paste this line. Choose an app by number or press Enter to cancel. No previous launcher needs replacing.
+Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
+
+### Short command for repeat use
+
+After the one-time setup below, open the menu with
 
 ```bash
-(f=$(mktemp) && trap 'rm -f "$f"' EXIT && curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/282b3e33ef1e818fc40b43e09a24504da3cf72db/pxs -o "$f" && echo "4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c  $f" | sha256sum -c - && bash -p "$f")
+pxs1
 ```
+
+<details>
+<summary>One-time setup per node</summary>
+
+Paste this block once. It checks the launcher SHA-256 before installing it for root. It keeps the older `pxs` pilot intact and refuses to overwrite `pxs1`. This copy stays pinned to v0.1.0. Every run verifies the downloaded release against the embedded YubiKey public key.
+
+```bash
+(
+  set -e
+  cd /usr/local/bin
+  f=$(mktemp .pxs.XXXXXXXXXX)
+  trap 'rm -f -- "$f"' EXIT
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.0/pxs -o "$f"
+  echo "4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c  $f" | sha256sum -c -
+  chmod 700 "$f"
+  ln -T "$f" pxs1
+)
+```
+
+Run `pxs1 verify` to verify without creating a guest. Use `pxs1 vaultwarden` or another app name to skip the selection menu.
+
+**What happens after an update?** `pxs1 list` shows the five apps in v0.1.0. Adding guests to your node or pushing changes to GitHub leaves that menu unchanged. New installers and framework fixes require a new signed release and a deliberate launcher upgrade. Rerunning this setup will leave an existing `pxs1` untouched. Each run requires GitHub access, and installs also depend on the availability of external packages and images.
+
+</details>
+
+### One paste without setup
+
+```bash
+(p=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.0/pxs) && [[ $(sha256sum <<<"$p") == 4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c* ]] && bash -pc "$p")
+```
+
+Bash checks the launcher in memory before executing it. The release tag shortens the URL. Its contents must still match the fixed SHA-256. A mismatch stops the command before the menu opens.
 
 The launcher verifies the release with OpenSSH and asks for confirmation before starting an installer. Requires Bash, curl, coreutils, Python 3.9+, OpenSSH with SSH signature verification and HTTPS access to raw.githubusercontent.com. The bootstrap checksum must come from a trusted source. Existing `pxs` commands and guest updaters remain on their original pins.
 
