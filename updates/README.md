@@ -1,12 +1,16 @@
 # Vaultwarden updater lab for v0.3.0
 
-Only for an existing ProxmoxScripts Debian 13 LXC using the original service, local SQLite, and HTTPS on port 8000. This experimental file is outside the signed v0.2.0 bundle. It leaves pxs1, /usr/bin/update, and the installed framework unchanged. Use /usr/bin/update for the original OS and admin token menu.
+Only for an existing ProxmoxScripts Debian 13 LXC using the original service, local SQLite, and HTTPS on port 8000. This experimental file is outside the signed v0.2.0 bundle. It leaves pxs1, /usr/bin/update, and the installed framework unchanged. The original /usr/bin/update remains available for recovery.
 
 ## First test
 
 Use the exact commit and SHA-256 supplied with the test command. Run as root inside the guest with Python 3.13, curl, git, gpgv, util-linux and systemd. Use Debian APT for missing tools. Run with /usr/bin/python3 -I and --check. The check uses a local lock and temporary staging space under /opt, queries the installed version as the service user, checks /alive over loopback (self-signed TLS allowed only here) and verifies both downloads even if already current. It never stops the service or builds software. It compares versions, not installed binary integrity.
 
-The lab command defines a temporary Update function. Closing the shell removes it. No scheduled updates. If a newer pair exists, only try Update without --check on an isolated disposable clone with no clients or outbound notifications and a verified independent backup. Review upstream release notes and intermediate migration requirements first. Confirm by typing the exact server version or press Enter to cancel. No downgrade or forced same-version rebuild.
+Run the verified file with --install to check both signatures before installing the root-only menu at /usr/local/bin/Update. The lowercase update symlink points to that same file. This replaces only the previous known lab file or an identical copy and refuses unrelated commands. Use a fresh root shell with /usr/local/bin before /usr/bin. Run update and choose 1 for an application update, 2 for a check, 3 for Debian APT maintenance or 4 to change the admin token. Enter defaults to 1. Press q to exit. Use update --check to skip the menu. No scheduled updates.
+
+The numbered menu follows vendor/core/ui/menu.func and ct/vaultwarden.sh. It waits for input instead of timing out. Package maintenance runs apt-get against configured Debian sources and restarts the service after success. Check configured repositories first. Token changes use local argon2 with hidden input, preserve environment permissions and retry the original configuration on restart failure. Saved admin panel settings take precedence. Both maintenance options require a healthy stock installation. To undo this lab setup remove only the matching local symlink and lab file, then start a new shell.
+
+If a newer pair exists, only try the application upgrade on an isolated disposable clone with no clients or outbound notifications and a verified independent backup. Review upstream release notes and intermediate migration requirements first. Confirm by typing the exact server version or press Enter to cancel. No downgrade or forced same-version rebuild.
 
 ## Trust and network
 

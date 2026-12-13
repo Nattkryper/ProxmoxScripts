@@ -104,7 +104,7 @@ def signed_source(work, tag):
     m = re.match(rb"object ([0-9a-f]{40})\ntype commit\ntag ([^\n]+)\n", body)
     require(m and m[2].decode() == tag, "Signed tag name mismatch")
     commit = m[1].decode()
-    print("Verified upstream commit", commit)
+    done(f"Server signature verified  ·  {commit[:12]}")
     run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
 
 
@@ -148,12 +148,14 @@ def stage(work, local, manifest=None):
         doc = approved(work, manifest.resolve())
         tag = doc["server"]
     else:
+        step("Looking up the latest stable Vaultwarden release")
         download(LATEST, work / "latest", 2**20)
         info = json.loads((work / "latest").read_bytes())
         require(info["draft"] is False and info["prerelease"] is False, "Expected stable release")
         tag = info["tag_name"]
     require(version(tag) >= version(local[0]), "Refusing server downgrade")
-    print("Checking release", tag, flush=True)
+    step(f"Checking Vaultwarden {tag} against the signed manifest" if manifest else
+         f"Fetching Vaultwarden {tag} and checking its Git tag signature")
     if manifest:
         download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
                  work / "server.tar", 64 << 20, doc["server_sha256"])
@@ -169,13 +171,14 @@ def stage(work, local, manifest=None):
     require(not manifest or doc["web"] == web, "Manifest pairing mismatch")
     url = WEB_URL.format(web)
     archive = work / "web.tar.gz"
+    step(f"Downloading and verifying the matching Web Vault {web}")
     download(url, archive, 128 << 20, doc["web_sha256"] if manifest else None)
     if not manifest:
         download(url + ".asc", work / "web.asc", 32768)
         verify(work, WEB_KEY, work / "web.asc", archive)
     unpack(archive, work / WEB, WEB)
     require(web_version(work) == web, "Web Vault archive version mismatch")
-    print("Verified Vaultwarden", tag, "and Web Vault", web)
+    done(f"Verified     Vaultwarden {tag}  ·  Web Vault {web}")
     return tag, web
 
 
@@ -321,6 +324,7 @@ def activate(work, target):
     shutil.copy2(UNIT, save / UNIT.name)
     try:
         service("stop")
+        step("Copying the installation and checking SQLite integrity")
         run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
         check_copy(new)
         shutil.copyfile(work / "vaultwarden", new / BIN)
@@ -328,6 +332,7 @@ def activate(work, target):
         shutil.rmtree(new / WEB)
         shutil.copytree(work / WEB, new / WEB)
         run("chmod", "-R", "a+rX", new / WEB)
+        step("Switching versions and checking service health")
         APP.rename(old)
         new.rename(APP)
         service("start")
@@ -346,11 +351,157 @@ def activate(work, target):
     print("Local health check passed. Original retained at", old)
 
 
+def paint(code, label):
+    if sys.stdout.isatty() and os.getenv("TERM") != "dumb" and "NO_COLOR" not in os.environ:
+        return f"\033[{code}m{label}\033[0m"
+    return label
+
+
+def step(label):
+    print("  " + paint("1;36", "➜") + "  " + label, flush=True)
+
+
+def done(label):
+    print("  " + paint("1;32", "✔") + "  " + label, flush=True)
+
+
+def menu():
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "Open an interactive console or use --check")
+    print(paint("1;36", """
+  ╭──────────────────────────────────────────────────╮
+  │  Vaultwarden     ·     ProxmoxScripts  v0.3 lab  │
+  ╰──────────────────────────────────────────────────╯"""))
+    print(paint("1;34", "\n  📋  Vaultwarden Update Options\n"))
+    for number, label in enumerate((
+            "Update Vaultwarden and Web Vault",
+            "Check versions and verify signatures only",
+            "Update Debian packages and restart Vaultwarden",
+            "Set admin token for invitations"), 1):
+        print("    " + paint("1;36", f"{number})") + " " + label)
+    print("    " + paint("1;36", "0)") + " Exit\n")
+    while True:
+        choice = input("  Select [1] or q to quit > ").strip().lower() or "1"
+        if choice in ("0", "q"):
+            return "0"
+        if choice in ("1", "2", "3", "4"):
+            return choice
+        print("  Choose 1–4 or 0 to exit.")
+
+
+def packages():
+    if input("  Upgrade Debian packages and restart Vaultwarden? [y/N] ").strip().lower() != "y":
+        print("  Cancelled.")
+        return
+    step("Refreshing Debian package indexes")
+    run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+    step("Upgrading Debian packages")
+    run("apt-get", "upgrade", "-y", stream=True, limit=3600)
+    step("Restarting Vaultwarden")
+    service("restart")
+    healthy(45)
+    done("Debian packages updated. Vaultwarden is healthy.")
+
+
+def replace_env(path, data):
+    info = path.stat()
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        new = Path(tmp) / ".env"
+        new.write_bytes(data)
+        os.chown(new, info.st_uid, info.st_gid)
+        new.chmod(stat.S_IMODE(info.st_mode))
+        new.replace(path)
+
+
+def admin_token():
+    import getpass
+    import warnings
+    require(not (APP / "data/config.json").exists(),
+            "Saved settings take precedence. Change your token in the admin panel.")
+    path = APP / ".env"
+    original = path.read_bytes()
+    require(len(re.findall(rb"(?m)^ADMIN_TOKEN=", original)) == 1, "Expected one ADMIN_TOKEN entry")
+    print("  Saving a token restarts Vaultwarden. Leave blank to cancel.")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        token = getpass.getpass("  New admin token (at least 24 characters) > ")
+        if not token:
+            print("  Cancelled.")
+            return
+        require(len(token) >= 24, "Token too short")
+        require(token == getpass.getpass("  Repeat admin token > "), "Tokens did not match")
+    digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
+                 "-e", data=token.encode()).strip()
+    del token
+    require(digest.startswith(b"$argon2id$") and b"\n" not in digest, "Invalid token hash")
+    changed = re.sub(rb"(?m)^ADMIN_TOKEN=.*$", lambda _: b"ADMIN_TOKEN='" + digest + b"'", original)
+    require(path.read_bytes() == original, "Settings changed. Retry.")
+    step("Saving the token hash and restarting Vaultwarden")
+    replace_env(path, changed)
+    try:
+        service("restart")
+        healthy(45)
+    except BaseException:
+        replace_env(path, original)
+        service("restart")
+        healthy(45)
+        raise
+    done("Admin token saved. Vaultwarden is healthy.")
+
+
+def install_menu(folder):
+    upper, lower = folder / "Update", folder / "update"
+    content = Path(__file__).read_bytes()
+    previous = "1de2636e129b8155450edccbc14a50b71049959e4abcd3645a90f24f4d62e672"
+    require(not upper.is_symlink() and (not upper.exists() or (upper.is_file() and
+            (upper.read_bytes() == content or hashlib.sha256(upper.read_bytes()).hexdigest() == previous))),
+            "An unrelated local Update already exists. Leaving both commands unchanged.")
+    linked = lower.is_symlink() and lower.readlink() == Path("Update")
+    require(linked or not os.path.lexists(lower),
+            "An unrelated local update already exists. Leaving both commands unchanged.")
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        new = Path(tmp) / "menu"
+        new.write_bytes(content)
+        new.chmod(0o700)
+        if not linked:
+            lower.symlink_to("Update")
+        try:
+            new.replace(upper)
+        except BaseException:
+            if not linked:
+                lower.unlink()
+            raise
+    done("Installed the shared update menu in /usr/local/bin")
+
+
+def dispatch(opts):
+    if opts.install:
+        require(not opts.approved and not opts.check, "Run --install by itself")
+        opts.check = True
+        execute(opts, Path("/opt"))
+        install_menu(Path("/usr/local/bin"))
+        return
+    if not opts.check and not opts.approved:
+        choice = menu()
+        if choice == "0":
+            return
+        if choice in ("3", "4"):
+            layout()
+            healthy()
+            if choice == "3":
+                packages()
+            else:
+                admin_token()
+            return
+        opts.check = choice == "2"
+    execute(opts, Path("/opt"))
+
+
 def main():
     import fcntl
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--check", action="store_true", help="verify both releases without applying")
     args.add_argument("--approved", type=Path, help="explicit local owner-signed app manifest")
+    args.add_argument("--install", action="store_true", help="verify first, then install one local menu")
     opts = args.parse_args()
     require(os.geteuid() == 0 and platform.freedesktop_os_release().get("ID") == "debian"
             and platform.freedesktop_os_release().get("VERSION_ID") == "13", "Use inside Debian 13 as root")
@@ -360,25 +511,26 @@ def main():
     os.chdir("/")
     lock = open("/run/pxs-vaultwarden.lock", "a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    execute(opts, Path("/opt"))
+    dispatch(opts)
 
 
 def execute(opts, staging):
     for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
         require(shutil.which(cmd, path=ENV["PATH"]), "Missing dependency: " + cmd)
     require(shutil.disk_usage(staging).free > 1 << 30, "Need 1 GiB free for staging")
+    step("Checking service configuration and local health")
     layout()
     healthy()
     local = installed()
-    print("Installed Vaultwarden", local[0], "and Web Vault", local[1], flush=True)
+    done(f"Installed    Vaultwarden {local[0]}  ·  Web Vault {local[1]}")
     with tempfile.TemporaryDirectory(dir=staging, prefix=".pxs-vw-stage-") as folder:
         work = Path(folder)
         target = stage(work, local, opts.approved)
         if target == local:
-            print("Already at the verified versions. No changes.")
+            done("Already at the verified versions. No changes.")
             return
         if opts.check:
-            print("Upgrade available. Check only. No changes.")
+            done("Upgrade available. Check only. No changes.")
             return
         require(sys.stdin.isatty(), "Interactive confirmation required")
         print("Lab update with downtime. Use an isolated clone with a tested backup and no clients.")
@@ -388,6 +540,7 @@ def execute(opts, staging):
         space()
         if local[0] != target[0]:
             require(shutil.disk_usage(APP).free > 6 << 30, "Need 6 GiB free for build")
+            step("Verifying the Rust toolchain and compiling Vaultwarden")
             build(work, target[0])
         else:
             shutil.copyfile(APP / BIN, work / "vaultwarden")
@@ -395,6 +548,7 @@ def execute(opts, staging):
         healthy()
         require(installed() == local, "Installation changed during staging")
         space()
+        step("Stopping Vaultwarden for the local backup")
         activate(work, target)
 
 

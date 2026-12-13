@@ -70,6 +70,80 @@ class Lab(unittest.TestCase):
         activate.assert_not_called()
         self.assertFalse(list(self.root.glob(".pxs-vw-stage-*")))
 
+    def test_menu_routes(self):
+        from argparse import Namespace
+        execute = self.patch("execute")
+        self.patch("layout")
+        packages = self.patch("packages")
+        token = self.patch("admin_token")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch.object(
+                sys.stdout, "isatty", return_value=True), patch("builtins.input",
+                side_effect=["bad", "", "2", "3", "4", "q", "0"]):
+            for selection in ("1", "2", "3", "4", "q", "0"):
+                opts = Namespace(install=False, check=False, approved=None)
+                vw.dispatch(opts)
+                self.assertEqual(opts.check, selection == "2")
+        self.assertEqual(execute.call_count, 2)
+        packages.assert_called_once()
+        token.assert_called_once()
+
+    def test_install_requires_success(self):
+        from argparse import Namespace
+        execute = self.patch("execute")
+        install = self.patch("install_menu")
+        opts = Namespace(install=True, approved=None, check=False)
+        execute.side_effect = RuntimeError("invalid signature")
+        with self.assertRaises(RuntimeError):
+            vw.dispatch(opts)
+        install.assert_not_called()
+        self.assertTrue(opts.check)
+        opts.check = False
+        execute.side_effect = None
+        vw.dispatch(opts)
+        install.assert_called_once()
+        self.assertTrue(opts.check)
+
+    def test_install_conflict(self):
+        existing = self.work / "update"
+        existing.write_text("unrelated")
+        with self.assertRaises(RuntimeError):
+            vw.install_menu(self.work)
+        self.assertEqual(existing.read_text(), "unrelated")
+
+    def test_install_link(self):
+        # Windows test hosts may have case-insensitive filesystems and deny symlinks.
+        with patch.object(Path, "symlink_to", autospec=True) as link:
+            vw.install_menu(self.work)
+            link.assert_called_once_with(self.work / "update", "Update")
+        self.assertEqual((self.work / "Update").read_bytes(), Path(vw.__file__).read_bytes())
+
+    def test_packages(self):
+        with patch("builtins.input", return_value=""):
+            vw.packages()
+        self.run.assert_not_called()
+        with patch("builtins.input", return_value="y"):
+            vw.packages()
+        self.assertEqual([c.args for c in self.run.call_args_list],
+                         [("apt-get", "--error-on=any", "update"), ("apt-get", "upgrade", "-y")])
+        self.service.assert_called_once_with("restart")
+        self.health.assert_called_once_with(45)
+
+    def test_token_restore(self):
+        path = self.app / ".env"
+        initial = b"ADMIN_TOKEN='old'\nPUSH_ENABLED=false\n"
+        path.write_bytes(initial)
+        secret = "fixture-secret-never-in-argv"
+        self.run.return_value = b"$argon2id$fixture"
+        self.health.side_effect = [RuntimeError("restart failed"), None]
+        write = self.patch("replace_env")
+        write.side_effect = lambda p, data: p.write_bytes(data)
+        with patch("getpass.getpass", return_value=secret), self.assertRaises(RuntimeError):
+            vw.admin_token()
+        self.assertNotIn(secret, str(self.run.call_args.args))
+        self.assertIn(b"ADMIN_TOKEN='$argon2id$fixture'", write.call_args_list[0].args[1])
+        self.assertEqual(path.read_bytes(), initial)
+        self.assertEqual(self.service.call_count, 2)
+
     def test_pins(self):
         lock = (ROOT / "policy/artifacts.lock").read_text()
         self.assertEqual(len(vw.RUST), 6)
