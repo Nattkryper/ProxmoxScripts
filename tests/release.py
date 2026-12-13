@@ -1,4 +1,4 @@
-"""Validate the v0.1.0 release kit and negative controls, without invoking an installer."""
+"""Validate both signed release kits and negative controls, without invoking an installer."""
 from pathlib import Path
 import io
 import json
@@ -28,17 +28,22 @@ def check(kit, signed):
         folder = Path(tmp)
         # Reproduce the historical release from its own source, independently of
         # the current lab registry. Never execute files from the extracted tree.
-        ref = "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3"
+        ref = {"v0.1.0": "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3",
+               "v0.2.0": "335d3b63c725c4e3e1ee8f32d44546049624540d"}[kit.name]
+        added = bundle.ADDED if kit.name == "v0.2.0" else bundle.ADDED - {"upstream/four-lxcs.json"}
         source = folder / "source"
         source.mkdir()
         tree = subprocess.check_output(["git", "archive", ref], cwd=ROOT)
         with tarfile.open(fileobj=io.BytesIO(tree)) as archive:
             archive.extractall(source, filter="data")
         with patch.object(bundle, "ROOT", source), patch.object(
-                bundle, "ADDED", bundle.ADDED - {"upstream/four-lxcs.json"}):
+                bundle, "ADDED", added):
             output, sha, identity = bundle.build(folder)
         raw = (kit / "manifest.json").read_bytes()
         meta = json.loads(raw)
+        assert meta["source_commit"] == ref and meta["version"] == kit.name
+        assert (kit / "allowed_signers").read_bytes() == (ROOT / "release/v0.1.0/allowed_signers").read_bytes()
+        assert (kit / "bundle.tar").read_bytes() == output.read_bytes()
         assert sha == meta["bundle_sha256"] and identity == meta["candidate_id"]
         for path, digest in meta["sha256"].items():
             assert vr.digest(((ROOT if path.startswith("tools/") else source) / path).read_bytes()) == digest
@@ -62,7 +67,7 @@ def check(kit, signed):
         copy = folder / "download"
         shutil.copytree(kit, copy)
         assert (copy / "bundle.tar").read_bytes() == data
-        args = [copy, kit / "allowed_signers", "v0.1.0", vr.digest(raw), folder / "verified"]
+        args = [copy, kit / "allowed_signers", kit.name, vr.digest(raw), folder / "verified"]
         assert vr.verify(*args) == (identity, meta["apps"])
         reject(vr.verify, *args[:2], "v0.1.1", *args[3:])
         (copy / "bundle.tar").write_bytes(data + b"x")
@@ -79,4 +84,5 @@ def check(kit, signed):
 
 
 if __name__ == "__main__":
-    check(ROOT / "release/v0.1.0", sys.argv[1:] != ["--before-signing"])
+    check(ROOT / "release/v0.1.0", True)
+    check(ROOT / "release/v0.2.0", sys.argv[1:] != ["--before-signing"])

@@ -1,0 +1,70 @@
+{
+  "project": "Nattkryper/ProxmoxScripts",
+  "version": "v0.2.0",
+  "channel": "install-tested",
+  "authorization": "requires detached owner signature",
+  "source_commit": "335d3b63c725c4e3e1ee8f32d44546049624540d",
+  "candidate_id": "ead998b8fee7fa9cbb65aa3a8d810f1447a21487bf1542348b9b7affa3bf513f",
+  "bundle_sha256": "e1cfd9ac68613c3d9c019a460dbaba45fa353d5caa3e552c9b175c2f00bdaa3a",
+  "upstream": {
+    "https://github.com/community-scripts/ProxmoxVE": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "https://github.com/community-scripts/core": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854"
+  },
+  "sha256": {
+    "upstream/manifest.json": "df3e9a4b82c1d0a6b52a5800716de03b13e553b7ba2f9b99dd94e5f024d2eb16",
+    "upstream/files.json": "80f8fbb266373131e77b9fbe3957a2374e887d2b29d7676a784d0cd083a5f5b3",
+    "upstream/expansion.json": "798aa7ff7f2d93b19336c5d65484a3d05e96a7e1f6cc46852aa33cb41d07f938",
+    "NOTICE.md": "b12829d934357e0fd16271711e2c8ec46608d491f2a5bc48c2dbe6eb715d0318",
+    "policy/artifacts.lock": "1bf0081200f78f6caf0e48dc669c644b6b1b859945230de8ebb95af28114f326",
+    "policy/applications.tsv": "e6bcdafad841508ca90a4eafa8c18310e9c0cc869e1088c31a9f2b3552337dfe",
+    "policy/execution.tsv": "eb5bf667cac1cf87ca39c1a9ecff5f41a026dbd64884581a30001b31c5ca6d96",
+    "tools/verify_release.py": "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f",
+    "upstream/four-lxcs.json": "c32c9ab62ada8c735bcb38c727596cf9c7304786e4ea4f2cad30baa9157247aa"
+  },
+  "apps": [
+    "adguard",
+    "docker",
+    "haos",
+    "vaultwarden",
+    "nginxproxymanager",
+    "mqtt",
+    "zigbee2mqtt",
+    "jellyfin",
+    "calibre-web-automated"
+  ],
+  "scope": "Owner accepts fresh installs only. OS, architecture and advanced variants unspecified. No upgrade or recovery qualification.",
+  "evidence": {
+    "launcher_9a46260": [
+      "vaultwarden",
+      "nginxproxymanager"
+    ],
+    "previous_shared_build_only": [
+      "adguard",
+      "docker",
+      "haos"
+    ],
+    "automation": "41 Bash syntax passes, 37 pins, mock and policy suite passed. ShellCheck 0 errors, 175 inherited warnings.",
+    "unverified": [
+      "reboot",
+      "update",
+      "recovery",
+      "rollback",
+      "runtime traffic",
+      "complete dependency audit",
+      "signed delivery on PVE"
+    ],
+    "launcher_beb0f78_owner_report": [
+      "mqtt",
+      "zigbee2mqtt",
+      "jellyfin",
+      "calibre-web-automated"
+    ]
+  },
+  "advisories": [
+    "Original payload retains lab warnings. Docker login defaults may expose root access. Isolate the host and restrict the management network.",
+    "Replace localhost TLS before Vaultwarden use. Restrict port 81 and claim the first proxy admin immediately. Review DNS plugins before use.",
+    "Use a private MQTT network. Port 1883 is unencrypted. Pass through only the required coordinator to Zigbee2MQTT.",
+    "Change Calibre-Web-Automated default credentials immediately. Imports delete staged files. Claim Jellyfin privately.",
+    "Back up before installing. No automatic rollback. Check withdrawals independently."
+  ]
+}

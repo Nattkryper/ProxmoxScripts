@@ -2,34 +2,11 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
-## Lab branch only · four unsigned LXC candidates
-
-Use a disposable Proxmox node and an isolated network. Paste the block into the root Bash shell to define a temporary helper and check the download. The immutable URL and SHA-256 come from the candidate review. This build has no YubiKey signature. Never use the production launcher for an unsigned test. Closing the shell removes the helper. Created guests remain.
-
-```bash
-pxstest() {
-  local p
-  p=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/beb0f78ccc477483c1e28f0413049d62f91bb2d7/lab.sh) || return 1
-  [[ $(sha256sum <<<"$p") == ffc1010a8245644b10c6b9b246d0d680530b98323bae1c115082e1cb503c48ba* ]] || { echo "Checksum failed"; return 1; }
-  bash -pc "$p" -- "$@"
-}
-pxstest verify
-```
-
-Run one at a time in the same shell.
-
-```bash
-pxstest mqtt
-pxstest zigbee2mqtt
-pxstest calibre-web-automated
-pxstest jellyfin
-```
-
-Read the [lab checklist and dependency review](docs/four-lxcs.md) before installing. Port 1883 is unencrypted. Use a test coordinator and private management network. Calibre-Web-Automated deletes staged imports. Use copies only. The instructions below are for the separate production release.
-
-## v0.1.0 · Signed fresh installs
+## v0.2.0 · Signed fresh installs
 
 Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
+
+Already using the permanent launcher? Run `pxs1 list` to check for nine entries, then `pxs1` to open the menu. If your copy still reports v0.1.0 after publication, check GitHub Latest and use setup below if you have the old fixed launcher.
 
 ### One-time setup for pxs1
 
@@ -65,37 +42,13 @@ Use `pxs1 list`, `pxs1 verify` or an application name such as `pxs1 vaultwarden`
 
 The node needs access to api.github.com and raw.githubusercontent.com. Network errors, API limits, missing signatures and invalid files stop the launch. There is no fallback. A private record in `/var/lib/pxs1/highest` prevents downgrades below the highest release verified on this node and detects changes to that version. Preserve this state. A new node starts at v0.1.0. An unavailable or stale discovery service can hide newer releases. Check withdrawals independently. See [release compatibility and key rotation](docs/signing.md).
 
-### Fixed v0.1.0 without setup
+### Verify before installing
 
-```bash
-(p=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/v0.1.0/pxs) && [[ $(sha256sum <<<"$p") == 4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c* ]] && bash -pc "$p")
-```
+Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.2.0) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
 
-Bash checks the launcher in memory before executing it. The release tag shortens the URL. Its contents must still match the fixed SHA-256. A mismatch stops the command before the menu opens.
+**Scope.** The owner reported successful installs for all nine applications across three builds. The four additions were tested with this exact payload using the lab launcher. Signed delivery was checked off-host. Full OS, architecture, reboot, update, rollback and network behavior remain unverified. The tested payload retains its original lab warnings. Back up before installing.
 
-The launcher verifies the release with OpenSSH and asks for confirmation before starting an installer. Requires Bash, curl, coreutils, Python 3.9+, OpenSSH with SSH signature verification and HTTPS access to raw.githubusercontent.com. The bootstrap checksum must come from a trusted source. Existing `pxs` commands and guest updaters remain on their original pins.
-
-**Scope.** The owner approved fresh installs after testing all five applications across two builds. Vaultwarden and Nginx Proxy Manager were tested with the current payload. AdGuard, Docker and HAOS were tested on the previous shared build. Specific OS and architecture combinations are unconfirmed. The signed wrapper was checked off-host. The original installer still prints experimental warnings because the signed bundle preserves the tested bytes. Reboots, upgrades, recovery, live traffic and all advanced options remain unqualified. Back up first. Do not rely on this release for production recovery.
-
-**Before deploying.** Restrict management access. Docker can allow automatic root console login or SSH password login. Claim the first Nginx Proxy Manager account privately on port 81. Replace Vaultwarden's localhost certificate before entering real credentials. See the [review](docs/pilot.md) for additional risks. Framework checks cannot establish third-party application privacy.
-
-### Download and verify v0.1.0
-
-Independently confirm the release key fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw` and check for withdrawals with the owner. Use a new private directory. This example stops after verification. For installation run `bash -p pxs menu` in that directory. Individual modes include `adguard`, `docker`, `haos`, `vaultwarden`, `nginxproxymanager` and `list`.
-
-```bash
-(
-  set -eu
-  umask 077
-  mkdir pxs-v0.1.0
-  cd pxs-v0.1.0
-  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/282b3e33ef1e818fc40b43e09a24504da3cf72db/pxs -o pxs
-  echo '4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c  pxs' | sha256sum -c -
-  bash -p pxs verify
-)
-```
-
-The [signed files](release/v0.1.0) bind the application list, upstream revisions, dependency locks, notices, scope, bundle and file inventory. The pinned launcher contains the trusted public key and verifier digest. Never bypass a mismatch. See [signing and withdrawal](docs/signing.md). The [unsigned lab commands](docs/old-lab.md) are retained only for historical review.
+**Before deploying.** Restrict management access and claim admin accounts immediately. Check Docker VM root login settings, configure trusted TLS for Vaultwarden and keep port 81 private. Mosquitto uses plaintext port 1883. Use copies for Calibre imports. Read the [four new application notes](docs/four-lxcs.md).
 
 ## Applications
 
@@ -106,6 +59,10 @@ The [signed files](release/v0.1.0) bind the application list, upstream revisions
 | Home Assistant OS VM | [VM](vm/haos-vm.sh) | One stable x86-64 image pin, static checks and shared VM mocks |
 | Vaultwarden LXC | [Container](ct/vaultwarden.sh) and [installer](install/vaultwarden-install.sh) | Debian 13 source build or Alpine 3.24 packages. Static and shared mock checks |
 | Nginx Proxy Manager LXC | [Container](ct/nginxproxymanager.sh) and [installer](install/nginxproxymanager-install.sh) | Debian 13 source build. Static and shared mock checks |
+| Mosquitto MQTT LXC | [Installer](install/mqtt-install.sh) | `pxs1 mqtt` |
+| Zigbee2MQTT LXC | [Installer](install/zigbee2mqtt-install.sh) | `pxs1 zigbee2mqtt` |
+| Jellyfin LXC | [Installer](install/jellyfin-install.sh) | `pxs1 jellyfin` |
+| Calibre-Web-Automated LXC | [Installer](install/calibre-web-automated-install.sh) | `pxs1 calibre-web-automated` |
 
 Read [the pilot report](docs/pilot.md) for the exact limitations, dependency decisions, test commands and next milestone. Privacy checks on the framework do not establish what an installed application sends.
 
