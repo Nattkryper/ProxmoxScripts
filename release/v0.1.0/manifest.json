@@ -1,0 +1,57 @@
+{
+  "project": "Nattkryper/ProxmoxScripts",
+  "version": "v0.1.0",
+  "channel": "install-tested",
+  "authorization": "requires detached owner signature",
+  "source_commit": "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3",
+  "candidate_id": "350520381be192f5099cd5df602fe185fa4198ed0d6858836fcd34654856c2bb",
+  "bundle_sha256": "4e7ddf894b2947941a63e36eab090e616b2128978a953d0602faa6e18b984bf8",
+  "upstream": {
+    "https://github.com/community-scripts/ProxmoxVE": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "https://github.com/community-scripts/core": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854"
+  },
+  "sha256": {
+    "upstream/manifest.json": "d3c15aa4450a0674835c805c5080c77175339df1ed1dadc2dab06a3cc8103050",
+    "upstream/files.json": "80f8fbb266373131e77b9fbe3957a2374e887d2b29d7676a784d0cd083a5f5b3",
+    "upstream/expansion.json": "798aa7ff7f2d93b19336c5d65484a3d05e96a7e1f6cc46852aa33cb41d07f938",
+    "NOTICE.md": "89565693dd8b40781cafb964151eee4f8bb96a16c5731b470d0e2285a7960345",
+    "policy/artifacts.lock": "f23fe0c341ee1640ac1fedcb5ce09c4bae1e6d17b8ec9408cab1e586c1389d8f",
+    "policy/applications.tsv": "8772ec818b21ad87f959bd7c3d02b91e4e5b381e4491d666906446f89b403f7d",
+    "policy/execution.tsv": "85aa35a0de86f9b00a8ed8b2ecfbad0a427f279141bc3e6283ba9ffdd3c9f95d",
+    "tools/verify_release.py": "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f"
+  },
+  "apps": [
+    "adguard",
+    "docker",
+    "haos",
+    "vaultwarden",
+    "nginxproxymanager"
+  ],
+  "scope": "Owner accepts fresh installs only. OS, architecture and advanced variants unspecified. No upgrade or recovery qualification.",
+  "evidence": {
+    "launcher_9a46260": [
+      "vaultwarden",
+      "nginxproxymanager"
+    ],
+    "previous_shared_build_only": [
+      "adguard",
+      "docker",
+      "haos"
+    ],
+    "automation": "33 Bash syntax passes, 30 pins, mock and policy suite passed. ShellCheck 0 errors, 175 inherited warnings.",
+    "unverified": [
+      "reboot",
+      "update",
+      "recovery",
+      "rollback",
+      "runtime traffic",
+      "complete dependency audit",
+      "signed delivery on PVE"
+    ]
+  },
+  "advisories": [
+    "Original payload retains lab warnings. Docker login defaults may expose root access. Isolate the host and restrict the management network.",
+    "Replace localhost TLS before Vaultwarden use. Restrict port 81 and claim the first proxy admin immediately. Review DNS plugins before use.",
+    "No earlier signed release exists. Back up and verify restore before use. Check withdrawals before installing."
+  ]
+}

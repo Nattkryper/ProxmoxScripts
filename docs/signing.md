@@ -1,0 +1,17 @@
+# Signing the five-app bundle
+
+The owner signs the exact manifest on a trusted PC. A valid signature authenticates the file hashes, release scope and limitations. It cannot establish that an installation is safe or that every combination has been tested.
+
+## Windows with a FIDO2 YubiKey
+
+Use [Yubico's FIDO2 instructions](https://developers.yubico.com/SSH/Securing_SSH_with_FIDO2.html) and [OpenSSH signing documentation](https://man.openbsd.org/ssh-keygen). For this procedure use a key supporting Ed25519 security-key credentials. Keep any other security keys unplugged during enrollment.
+
+1. Rebuild with `python tools/bundle.py` if needed. Inspect [the manifest](../release/v0.1.0/manifest.json) and compare the approved hash independently. From the project folder run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\sign-release.ps1 -CheckOnly`.
+2. Run the same command without `-CheckOnly`. Review the evidence. Type the exact version to approve the stated scope. The script creates a dedicated, non-resident security-key credential only on first use. It refuses to overwrite existing key material.
+3. Choose the physical security key. Respond to PIN and touch prompts locally. A file passphrase is separate from the security-key PIN. Save the encrypted handle and public key from `~/.ssh/proxmoxscripts-release-sk` and its `.pub` companion in a secure backup. This setup needs the handle and the physical device. Do not reset the YubiKey if enrollment fails.
+4. The script writes only the public signer list and detached signature beside the manifest. It verifies locally. Compare the fingerprint printed by `ssh-keygen -lf "$HOME\.ssh\proxmoxscripts-release-sk.pub"` to the public release fingerprint via an independent channel. Never commit the handle, PIN or passphrase.
+5. Stage the exact deterministic archive as `release/v0.1.0/bundle.tar`, then run `python tests/release.py` before publishing. Distribute only an immutable version. Signing alone does not push files.
+
+## Trust and withdrawal
+
+Review the owner's current release status over a trusted channel before each deployment. A pinned offline verifier cannot learn about subsequent withdrawals. Stop on a withdrawn digest, an unrecognized fingerprint or a missing signature. Keep earlier immutable copies. For planned rotation sign a transition naming the new fingerprint with the old key and independently confirm the replacement. For loss or compromise, withdraw affected versions, publish the incident and confirm a replacement out of band. Never replace existing signed files. There is no previous signed production version for this first release. Use tested guest backups for recovery.

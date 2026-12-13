@@ -5,3 +5,4 @@
 vendor/core/headers/** -text
 vendor/core/LICENSE -text
 LICENSE -text
+release/**/*.tar -text
