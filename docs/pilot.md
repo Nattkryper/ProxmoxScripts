@@ -2,7 +2,9 @@
 
 13 December 2026 · Source and offline test evidence only
 
-**No production approval.** The owner reported a successful AdGuard Home install from the earlier 6e471d7 pilot. The owner subsequently reported success for AdGuard, Docker and HAOS on the previous shared build 356fcdf. Variants and failure tests were unspecified. The five-app build has offline evidence only. See the [lab checklist](lab.md). No release has been published. The repository includes an unmodified historical import that still contains upstream network behavior. Never run that commit on a host.
+**Historical pre-release record.** The owner later reported successful Vaultwarden and Nginx Proxy Manager installs and signed [v0.1.0](../release/v0.1.0/manifest.json) for fresh installs only. The stricter test matrix below remains incomplete.
+
+**At candidate creation.** The owner reported a successful AdGuard Home install from the earlier 6e471d7 pilot. The owner subsequently reported success for AdGuard, Docker and HAOS on the previous shared build 356fcdf. Variants and failure tests were unspecified. The five-app build has offline evidence only. See the [lab checklist](lab.md). No release has been published. The repository includes an unmodified historical import that still contains upstream network behavior. Never run that commit on a host.
 
 ## What is included
 
