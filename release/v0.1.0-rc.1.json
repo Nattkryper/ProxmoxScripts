@@ -1,0 +1,26 @@
+{
+  "version": "v0.1.0-rc.1",
+  "channel": "unsigned-lab",
+  "production_approved": false,
+  "source_commit": "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3",
+  "source_archive_sha256": "ca67e747ca2da63c548bacbaf6bca1e147e75d2fc1675578a74489a573513e96",
+  "launcher_commit": "9a4626088819dd9327d45a0d8c4db518fb6bfa38",
+  "launcher_sha256": "cf537da4f16258de3c93e44f9eec747855362de37ff6c98e3d4eff4ea7a5b2d6",
+  "candidate_id": "350520381be192f5099cd5df602fe185fa4198ed0d6858836fcd34654856c2bb",
+  "bundle_sha256": "4e7ddf894b2947941a63e36eab090e616b2128978a953d0602faa6e18b984bf8",
+  "upstream_inventory": "upstream/manifest.json",
+  "checks": [
+    "tests/check.py",
+    "tests/lint.py",
+    "lab.sh verify",
+    "lab.sh list"
+  ],
+  "real_pve": {
+    "adguard": "pending",
+    "docker": "pending",
+    "haos": "pending",
+    "vaultwarden": "pending",
+    "nginxproxymanager": "pending"
+  },
+  "rollback_launcher_commit": "a956d2824c3de20ba931495574f508116be76437"
+}
