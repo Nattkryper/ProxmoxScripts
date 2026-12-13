@@ -3,6 +3,23 @@ ct/adguard.sh	_cs_source_func core/build.func
 ct/adguard.sh	$STD apk -U upgrade
 ct/adguard.sh	_cs_source_func lib/forge.func
 ct/adguard.sh	echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"
+ct/calibre-web-automated.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+ct/calibre-web-automated.sh	_cs_source_func core/build.func
+ct/calibre-web-automated.sh	docker inspect calibre-web-automated >/dev/null || exit 1
+ct/calibre-web-automated.sh	$STD apt-get update
+ct/calibre-web-automated.sh	$STD apt-get upgrade -y
+ct/calibre-web-automated.sh	docker restart calibre-web-automated
+ct/calibre-web-automated.sh	echo -e "${GATEWAY}${BGN}http://${IP}:8083${CL}"
+ct/jellyfin.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+ct/jellyfin.sh	_cs_source_func core/build.func
+ct/jellyfin.sh	[[ -s /etc/apt/sources.list.d/jellyfin.sources && -s /etc/apt/keyrings/jellyfin.asc ]] || exit 115
+ct/jellyfin.sh	$STD apt-get update
+ct/jellyfin.sh	$STD apt-get upgrade -y
+ct/jellyfin.sh	echo -e "${GATEWAY}${BGN}http://${IP}:8096${CL}"
+ct/mqtt.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+ct/mqtt.sh	_cs_source_func core/build.func
+ct/mqtt.sh	[[ -s /etc/apt/sources.list.d/mqtt.sources && -s /etc/apt/keyrings/mqtt.gpg ]] || exit 115
+ct/mqtt.sh	$STD apt upgrade -y
 ct/nginxproxymanager.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 ct/nginxproxymanager.sh	_cs_source_func core/build.func
 ct/nginxproxymanager.sh	[[ -f /etc/npm.env && -f /app/index.js ]] || exit 1
@@ -16,9 +33,29 @@ ct/vaultwarden.sh	$STD apk -U upgrade
 ct/vaultwarden.sh	$STD apt-get update
 ct/vaultwarden.sh	$STD apt-get upgrade -y
 ct/vaultwarden.sh	echo -e "${GATEWAY}${BGN}https://${IP}:8000${CL}"
+ct/zigbee2mqtt.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+ct/zigbee2mqtt.sh	_cs_source_func core/build.func
+ct/zigbee2mqtt.sh	$STD apt-get update
+ct/zigbee2mqtt.sh	$STD apt-get upgrade -y
+ct/zigbee2mqtt.sh	$STD apk -U upgrade
+ct/zigbee2mqtt.sh	echo -e "${GATEWAY}${BGN}http://${IP}:8080${CL}"
 install/adguard-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/adguard-install.sh	_cs_source_func lxc/install.func
 install/adguard-install.sh	_cs_source_func lib/forge.func
+install/calibre-web-automated-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
+install/calibre-web-automated-install.sh	_cs_source_func lxc/install.func
+install/calibre-web-automated-install.sh	_cs_source_func lib/forge.func
+install/calibre-web-automated-install.sh	msg_info "Installing Debian Docker packages"
+install/calibre-web-automated-install.sh	$STD apt-get install -y docker.io docker-cli
+install/calibre-web-automated-install.sh	systemctl enable -q --now docker
+install/calibre-web-automated-install.sh	docker info >/dev/null || exit 115
+install/calibre-web-automated-install.sh	msg_ok "Installed Docker"
+install/calibre-web-automated-install.sh	digest=$(pxs_digest "https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8") || exit 115
+install/calibre-web-automated-install.sh	image="docker.io/crocodilestick/calibre-web-automated@sha256:$digest"
+install/calibre-web-automated-install.sh	docker pull "$image" || exit 115
+install/calibre-web-automated-install.sh	docker run -d --name calibre-web-automated --restart unless-stopped --pull=never    -e PUID=1000 -e PGID=1000 -e TZ=Etc/UTC    -v /srv/cwa/config:/config -v /srv/cwa/ingest:/cwa-book-ingest    -v /srv/cwa/library:/calibre-library -p 8083:8083 "$image" || exit 115
+install/calibre-web-automated-install.sh	curl -qfsS --retry 40 --retry-delay 3 --retry-all-errors --max-time 5 http://127.0.0.1:8083/ >/dev/null || exit 115
+install/docker-guest.sh	firstboot) exec >>/var/log/install-docker.log 2>&1 ;;
 install/docker-guest.sh	. /etc/os-release
 install/docker-guest.sh	*) echo "Unsupported Docker package source" >&2; exit 1 ;;
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
@@ -31,6 +68,28 @@ install/docker-guest.sh	cat >/etc/apt/sources.list.d/docker.sources <<EOF
 install/docker-guest.sh	Signed-By: /etc/apt/keyrings/docker.asc
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+install/docker-guest.sh	mkdir -p /etc/docker
+install/docker-guest.sh	cat >/etc/docker/daemon.json <<'EOF'
+install/docker-guest.sh	systemctl enable docker qemu-guest-agent
+install/docker-guest.sh	systemctl restart docker
+install/docker-guest.sh	docker info >/dev/null
+install/docker-guest.sh	touch /root/.docker-installed
+install/jellyfin-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
+install/jellyfin-install.sh	_cs_source_func lxc/install.func
+install/jellyfin-install.sh	_cs_source_func lib/forge.func
+install/jellyfin-install.sh	$STD apt-get install -y libjemalloc2 logrotate
+install/jellyfin-install.sh	source /etc/os-release || exit 115
+install/jellyfin-install.sh	ubuntu:noble) repo=https://repo.jellyfin.org/ubuntu suite=noble ;;
+install/jellyfin-install.sh	debian:trixie) repo=https://repo.jellyfin.org/debian suite=trixie ;;
+install/jellyfin-install.sh	pxs_apt_repo jellyfin "https://repo.jellyfin.org/jellyfin_team.gpg.key" "$repo" "$suite" asc || exit 115
+install/jellyfin-install.sh	$STD apt-get install -y jellyfin jellyfin-ffmpeg8
+install/jellyfin-install.sh	curl -qfsS --retry 20 --retry-delay 3 --retry-connrefused --max-time 5 http://127.0.0.1:8096/health >/dev/null || exit 115
+install/mqtt-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
+install/mqtt-install.sh	_cs_source_func lxc/install.func
+install/mqtt-install.sh	_cs_source_func lib/forge.func
+install/mqtt-install.sh	pxs_apt_repo mqtt "https://repo.mosquitto.org/debian/mosquitto-repo.gpg"    "https://repo.mosquitto.org/debian" trixie gpg || exit 115
+install/mqtt-install.sh	$STD apt install -y    mosquitto    mosquitto-clients openssl
+install/mqtt-install.sh	mosquitto_passwd -U "$work/passwd" || exit 1
 install/nginxproxymanager-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/nginxproxymanager-install.sh	_cs_source_func lxc/install.func
 install/nginxproxymanager-install.sh	_cs_source_func lib/forge.func
@@ -41,6 +100,11 @@ install/nginxproxymanager-install.sh	$STD make install
 install/nginxproxymanager-install.sh	pxs_unpack "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-$arch.tar.xz" /opt/node || exit 115
 install/nginxproxymanager-install.sh	pxs_unpack "https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz" /opt/yarn || exit 115
 install/nginxproxymanager-install.sh	pxs_unpack "https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v2.17.1" /opt/nginxproxymanager || exit 115
+install/nginxproxymanager-install.sh	sed -i 's+^daemon+#daemon+g' /opt/nginxproxymanager/docker/rootfs/etc/nginx/nginx.conf
+install/nginxproxymanager-install.sh	cp -r /opt/nginxproxymanager/docker/rootfs/var/www/html/* /var/www/html/
+install/nginxproxymanager-install.sh	cp -r /opt/nginxproxymanager/docker/rootfs/etc/nginx/* /etc/nginx/
+install/nginxproxymanager-install.sh	cp /opt/nginxproxymanager/docker/rootfs/etc/letsencrypt.ini /etc/letsencrypt.ini
+install/nginxproxymanager-install.sh	cp /opt/nginxproxymanager/docker/rootfs/etc/logrotate.d/nginx-proxy-manager /etc/logrotate.d/nginx-proxy-manager
 install/nginxproxymanager-install.sh	install -m 600 /dev/null /etc/npm.env
 install/nginxproxymanager-install.sh	printf 'NPM_PEER_SECRET=%s\n' "$peer" >/etc/npm.env
 install/nginxproxymanager-install.sh	useradd --system --user-group --no-create-home --shell /usr/sbin/nologin npm-build
@@ -78,11 +142,26 @@ install/vaultwarden-install.sh	$STD apk add --no-cache      openssl      argon2
 install/vaultwarden-install.sh	$STD apk add --no-cache vaultwarden vaultwarden-openrc
 install/vaultwarden-install.sh	$STD apk add --no-cache vaultwarden-web-vault
 install/vaultwarden-install.sh	curl -qkfsS --retry 10 --retry-delay 2 --retry-connrefused --max-time 5 https://127.0.0.1:8000/alive >/dev/null || exit 115
+install/zigbee2mqtt-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
+install/zigbee2mqtt-install.sh	_cs_source_func lxc/install.func
+install/zigbee2mqtt-install.sh	_cs_source_func lib/forge.func
+install/zigbee2mqtt-install.sh	$STD apt-get install -y build-essential python3 xz-utils util-linux
+install/zigbee2mqtt-install.sh	pxs_unpack "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$arch.tar.xz" /opt/node || exit 115
+install/zigbee2mqtt-install.sh	pxs_unpack "https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz" /opt/pnpm || exit 115
+install/zigbee2mqtt-install.sh	pxs_unpack "https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4" /opt/zigbee2mqtt || exit 115
+install/zigbee2mqtt-install.sh	local -a build=(runuser -u z2m-build -- env HOME=/opt/zigbee2mqtt/.build-home
+install/zigbee2mqtt-install.sh	PATH=/opt/node/bin:/opt/pnpm/bin:/usr/bin:/bin CI=true NO_UPDATE_NOTIFIER=1
+install/zigbee2mqtt-install.sh	npm_config_nodedir=/opt/node node /opt/pnpm/bin/pnpm.mjs)
+install/zigbee2mqtt-install.sh	Environment=Z2M_ONBOARD_URL=http://0.0.0.0:8080
+install/zigbee2mqtt-install.sh	$STD apk add zigbee2mqtt zigbee2mqtt-openrc
+install/zigbee2mqtt-install.sh	echo 'onboard_url="http://0.0.0.0:8080"' >>/etc/conf.d/zigbee2mqtt
+install/zigbee2mqtt-install.sh	curl -qfsS --retry 12 --retry-delay 3 --retry-connrefused --max-time 5 http://127.0.0.1:8080/ >/dev/null || exit 115
 lib/local.func	_cs_source_func() {
 lib/local.func	source "$_module" || { echo "Failed loading $1" >&2; exit 115; }
 lib/local.func	PXS_ENTRY="ct/$name.sh"
 lib/local.func	_pxs_file "install/$name-install.sh" >/dev/null || return 115
 lib/local.func	PXS_ENTRY="vm/$name-vm.sh"
+lib/local.func	pxs_digest() {
 lib/local.func	printf '<div align="center"><h2>%s</h2><p>ProxmoxScripts pilot %.12s</p><p>Based on <a href="https://github.com/community-scripts/ProxmoxVE">Community Scripts</a></p></div>\n' "$1" "$PXS_ID"
 pilot.sh	source "$root/lib/local.func" || exit 115
 pilot.sh	exec env -i PATH="$PATH" HOME=/root TERM="${TERM:-xterm}" LANG=C.UTF-8    PXS_ID="$1" PXS_ROOT="$root" PXS_MODE="$2" SSH_CONNECTION="${SSH_CONNECTION:-}"    /bin/bash -p "$root/$PXS_ENTRY"
@@ -91,6 +170,10 @@ policy/applications.tsv	docker	vm	-	docker	guest	-	-	-	-
 policy/applications.tsv	haos	vm	-	homeassistantos	-	-	-	-	-
 policy/applications.tsv	vaultwarden	ct	debian,alpine	vaultwarden	-	-	-	-	-
 policy/applications.tsv	nginxproxymanager	ct	debian	nginxproxymanager	-	-	-	-	-
+policy/applications.tsv	mqtt	ct	debian	mqtt	-	-	-	-	-
+policy/applications.tsv	zigbee2mqtt	ct	debian,alpine	zigbee2mqtt	-	-	-	-	-
+policy/applications.tsv	jellyfin	ct	ubuntu,debian	jellyfin	-	-	-	-	-
+policy/applications.tsv	calibre-web-automated	ct	debian	calibre-web-automated	-	-	-	-	-
 policy/artifacts.lock	docker	8798aa4d5fcda63ffe818fd6bc3b8ee5d8837fe2a7346bebc3bf21fc7ee3935094417e649bb08a5678fb9303b30b2bf18d147da56c2447563f2a21471c5a6adf  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-amd64-20261209-2687.qcow2
 policy/artifacts.lock	docker	8fb40c025a9684d3ab0176e14879f5943384550d10d008f6b6439c16a269109625ebfa26471de76ffef665361467dfac4de0ef79bb52357bd185e9c7006ed169  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-arm64-20261209-2687.qcow2
 policy/artifacts.lock	docker	644f6a0920e65145731615b3de5da3de0fa4e56ea50bbda9700abda6c68fbfcf0c387c2f9cfe478e6f396cbaa41088c56058cf0078cd2a480a856149b1f12106  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-amd64-20261209-2687.qcow2
@@ -121,11 +204,19 @@ policy/artifacts.lock	nginxproxymanager	71d49935bdc186dafc1f4b0a8ba44dba1bf4abc8
 policy/artifacts.lock	nginxproxymanager	2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152  https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.xz
 policy/artifacts.lock	nginxproxymanager	d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
 policy/artifacts.lock	nginxproxymanager	c17d3797fb9a9115bf375e31bfd30058cac6bc9c3b8807a3d8cb2094794b51ca  https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz
+policy/artifacts.lock	mqtt	dc76d16438b81587e43578245fa657d621d5e1cdf17a8f449992ab8da9ced8cc  https://repo.mosquitto.org/debian/mosquitto-repo.gpg
+policy/artifacts.lock	jellyfin	a0cde241ae297fa6f0265c0bf15ce9eb9ee97c008904a59ab367a67d59532839  https://repo.jellyfin.org/jellyfin_team.gpg.key
+policy/artifacts.lock	zigbee2mqtt	4656624bd0d19a62eab785d91d0cb70e9bf2fe7b731ab78104d847aee97f39cd  https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4
+policy/artifacts.lock	zigbee2mqtt	c332207e738f84b7ccf95d5f21f6fdf10b0dc5b133f0a349834a26fd17abacd8  https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz
+policy/artifacts.lock	calibre-web-automated	5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679  https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8
+policy/artifacts.lock	zigbee2mqtt	1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz
+policy/artifacts.lock	zigbee2mqtt	e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
 vendor/core/api/api.func	_cs_source_func api/exitcodes.func
 vendor/core/api/api.func	_cs_source_func api/errorlog.func
 vendor/core/api/errorlog.func	'Using C?Python [0-9]' 'Creating virtual environment at' 'npm (warn|WARN) deprecated'
 vendor/core/api/errorlog.func	'(added|removed|changed) [0-9]+ packages' '[0-9]+ packages? (is|are) looking for funding' '  run `npm fund`'
 vendor/core/api/errorlog.func	'extracting archive' 'Total bytes read:' 'Detected container architecture' 'Creating SSH host key' 'done: SHA256:'
+vendor/core/api/exitcodes.func	10) echo "Docker / privileged mode required (unsupported environment)" ;;
 vendor/core/api/exitcodes.func	4) echo "curl: Feature not supported or protocol error" ;;
 vendor/core/api/exitcodes.func	5) echo "curl: Could not resolve proxy" ;;
 vendor/core/api/exitcodes.func	6) echo "curl: DNS resolution failed (could not resolve host)" ;;
@@ -168,6 +259,7 @@ vendor/core/api/exitcodes.func	100) echo "APT: Package manager error (broken pac
 vendor/core/api/exitcodes.func	101) echo "APT: Configuration error (bad sources.list, malformed config)" ;;
 vendor/core/api/exitcodes.func	102) echo "APT: Lock held by another process (dpkg/apt still running)" ;;
 vendor/core/api/exitcodes.func	103) echo "Validation: Shell is not Bash" ;;
+vendor/core/api/exitcodes.func	125) echo "Command failed to start (Docker daemon or execution error)" ;;
 vendor/core/api/exitcodes.func	128) echo "git: Fatal error (repository, network or permission problem)" ;;
 vendor/core/api/exitcodes.func	239) echo "npm/Node.js: Unexpected runtime error or dependency failure" ;;
 vendor/core/api/exitcodes.func	249) echo "npm/pnpm/yarn: install or build step failed" ;;
@@ -223,6 +315,8 @@ vendor/core/core/core.func	if command -v npm &>/dev/null; then
 vendor/core/core/core.func	rm -rf /root/.npm/_cacache /root/.npm/_logs 2>/dev/null || true
 vendor/core/core/core.func	if command -v yarn &>/dev/null; then
 vendor/core/core/core.func	rm -rf /root/.cache/yarn /root/.yarn/cache /root/.yarn/berry/cache /usr/local/share/.cache/yarn 2>/dev/null || true
+vendor/core/core/core.func	if command -v pnpm &>/dev/null; then
+vendor/core/core/core.func	pnpm store prune &>/dev/null || true
 vendor/core/core/core.func	if command -v cargo &>/dev/null; then
 vendor/core/core/core.func	rm -rf /root/.cargo/registry/cache /root/.cargo/.package-cache 2>/dev/null || true
 vendor/core/core/core.func	apt-get update >>"$logfile" 2>&1 || rc=$?
@@ -235,6 +329,7 @@ vendor/core/core/dev-mode.func	printf '  %-14s %s\n' "curl" "$(curl --version 2>
 vendor/core/core/dev-mode.func	[trace]="Bash command tracing"
 vendor/core/core/dev-mode.func	[motd]="Early SSH/MOTD setup"
 vendor/core/core/error_handler.func	npm | npx | pnpm | yarn | yarnpkg | bun | corepack | node)
+vendor/core/core/error_handler.func	docker | docker-compose | podman)
 vendor/core/core/error_handler.func	go | cargo | rustc | make | cmake | ninja | meson | gcc | g++ | cc | zig | xcaddy | mvn | gradle | dotnet)
 vendor/core/core/error_handler.func	uv | pip | pip3 | pipx | python | python3)
 vendor/core/core/error_handler.func	curl) echo "curl" ;;
@@ -249,6 +344,7 @@ vendor/core/core/error_handler.func	[[ "$command" =~ (npm|pnpm|yarn|node|vite|tu
 vendor/core/core/error_handler.func	_eh_warn "APT dependency conflict detected. A required package is not available or is the wrong version for this system."
 vendor/core/core/error_handler.func	_eh_warn "Hint: Run 'apt-get install -f' inside the container or check that all required repositories are configured for your distribution."
 vendor/core/core/error_handler.func	elif grep -qE "ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_LOCKFILE_CONFIG_MISMATCH|npm ERR! code ELOCKVERIFY" <<<"$tail_txt"; then
+vendor/core/core/error_handler.func	_eh_warn "Hint: the install script can fall back to 'pnpm install --no-frozen-lockfile' for this release."
 vendor/core/core/error_handler.func	_eh_warn "APT repository signature error detected."
 vendor/core/core/error_handler.func	_eh_warn "Hint: A repository GPG key may be missing, expired, or the keyring file is not yet present (/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc etc.)."
 vendor/core/core/error_handler.func	elif grep -qE "Could not resolve|Failed to fetch|Unable to connect|Name or service not known|Network is unreachable|curl.*resolve" <<<"$tail_txt"; then
@@ -267,9 +363,17 @@ vendor/core/host/preflight.func	if pveam list "$storage_name" 2>/dev/null | awk 
 vendor/core/host/preflight.func	done < <(pvesm status -content vztmpl 2>/dev/null | awk 'NR>1 {print $1}')
 vendor/core/host/preflight.func	echo -e "${INFO} Documentation: ${BL}${COMMUNITY_SCRIPTS_WEBSITE_URL:-https://community-scripts.org}/docs${CL}"
 vendor/core/lib/forge.func	url="https://github.com/$repo/releases/download/$PXS_TAG/$asset"
+vendor/core/lib/forge.func	digest=$(pxs_digest "$url") || exit 115
 vendor/core/lib/forge.func	if ! curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$tmp/download" "$url" ||
 vendor/core/lib/forge.func	pxs_unpack() (
+vendor/core/lib/forge.func	digest=$(pxs_digest "$url") || exit 115
 vendor/core/lib/forge.func	curl -q --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 20 --retry 3 -o "$tmp/archive" "$url" &&
+vendor/core/lib/forge.func	pxs_apt_repo() (
+vendor/core/lib/forge.func	digest=$(pxs_digest "$key") || exit 115
+vendor/core/lib/forge.func	curl -qfsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 3 -o "$tmp/key" "$key" &&
+vendor/core/lib/forge.func	target="/etc/apt/keyrings/$name.$ext"
+vendor/core/lib/forge.func	install -m 644 "$tmp/repo" "/etc/apt/sources.list.d/$name.sources" || exit 115
+vendor/core/lib/forge.func	apt-get -o APT::Update::Error-Mode=any update || exit 115
 vendor/core/lxc/install.func	PKG_MANAGER="" # apt, apk, dnf, yum, zypper, emerge
 vendor/core/lxc/install.func	. /etc/os-release
 vendor/core/lxc/install.func	PKG_MANAGER="apt"
@@ -495,6 +599,8 @@ vendor/core/pve/backend.func	install_exit_code=$(pct exec "$CTID" -- cat "$error
 vendor/core/pve/backend.func	pct exec "$CTID" -- rm -f "$error_flag" 2>/dev/null || true
 vendor/core/pve/backend.func	if [[ -z "$failed_cmd" ]] || ! declare -f _eh_command_is >/dev/null 2>&1 || _eh_command_is "$failed_cmd" "$(_eh_tools_for APT)"; then
 vendor/core/pve/backend.func	if [[ -f "$failure_log" ]] && grep -qiE 'dpkg|apt-get|apt\.conf|broken packages|unmet dependencies|E: Sub-process|E: Failed' "$failure_log"; then
+vendor/core/pve/backend.func	echo -e "${TAB}${INFO} This error usually means the container needs ${GN}privileged${CL} mode or Docker/nesting support."
+vendor/core/pve/backend.func	echo -e "${TAB}${INFO} If using Docker, ensure the container is ${GN}privileged${CL} or has correct permissions."
 vendor/core/pve/backend.func	echo -e "  ${GN}${next_option})${CL} Repair APK state and re-run install (in-place)"
 vendor/core/pve/backend.func	echo -e "  ${GN}${next_option})${CL} Repair APT/DPKG state and re-run install (in-place)"
 vendor/core/pve/backend.func	echo -e "${TAB}${HOLD}${DGN}Setting up MOTD and SSH for debugging...${CL}"
@@ -591,6 +697,7 @@ vendor/core/pve/vm-core.func	exit 103 # shell is not Bash
 vendor/core/pve/vm-core.func	echo -e "\n ${YWB}Visit https://github.com/asylumexp/Proxmox for ARM64 support. \n"
 vendor/core/pve/vm-core.func	if whiptail --backtitle "Proxmox VE Helper Scripts" --defaultno --title "SSH DETECTED" --yesno "It's suggested to use the Proxmox shell instead of SSH, since SSH can create issues while gathering variables. Would you like to proceed with using SSH?" 10 62; then
 vendor/core/pve/vm-core.func	msg_error "Install it with: apt-get install -y whiptail"
+vendor/core/pve/vm-core.func	digest=$(pxs_digest "$url") || return 115
 vendor/core/pve/vm-core.func	if ! _vm_download "$url" "$part" "$(basename "$target")" ||
 vendor/core/pve/vm-core.func	read -r before part < <(_vm_root_fs "$src")
 vendor/core/pve/vm-core.func	read -r after _ < <(_vm_root_fs "$out")
@@ -611,6 +718,8 @@ vendor/core/pve/vm-core.func	if vm_dialog radiolist "ISO Storage Pools"         
 vendor/core/pve/vm-core.func	grep -vxF -f <(printf '%s\n' "$before") | tail -n 1)" || volume=""
 vendor/core/ui/advanced.func	done < <(awk '/^vnet:/{print $2}' /etc/pve/sdn/vnets.cfg 2>/dev/null)
 vendor/core/ui/advanced.func	if PW1=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"          --title "ROOT PASSWORD"          --ok-button "Next" --cancel-button "Back"          --passwordbox "\nSet Root Password (needed for root ssh access)\n\nLeave blank for automatic login (no password)" 12 58          3>&1 1>&2 2>&3); then
+vendor/core/ui/advanced.func	if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"          --title "NESTING SUPPORT"          --ok-button "Next" --cancel-button "Back"          $nesting_default_flag          --yesno "\nEnable Nesting?\n\nRequired for: Docker, LXC inside LXC, Podman,\nand other containerization tools.\n\n(App default: ${var_nesting:-1})" 14 58; then
+vendor/core/ui/advanced.func	if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"          --title "KEYCTL SUPPORT"          --ok-button "Next" --cancel-button "Back"          $keyctl_default_flag          --yesno "\nEnable Keyctl support?\n\nRequired for: Docker containers, systemd-networkd,\nand kernel keyring operations.\n\nNote: Automatically enabled for unprivileged containers.\n\n(App default: ${var_keyctl:-0})" 16 62; then
 vendor/core/ui/advanced.func	if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"          --title "APT CACHER PROXY"          --ok-button "Next" --cancel-button "Back"          $apt_cacher_default_flag          --yesno "\nUse APT Cacher-NG proxy?\n\nSpeeds up package downloads by caching them locally.\nRequires apt-cacher-ng running on your network.\n\n(App default: ${var_apt_cacher:-no})" 14 62; then
 vendor/core/ui/advanced.func	if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"            --title "APT CACHER IP"            --inputbox "\nEnter APT Cacher-NG IP or URL:\n(e.g. 192.168.1.10, http://host, https://host:443)" 12 62 "$_apt_cacher_ip"            3>&1 1>&2 2>&3); then
 vendor/core/ui/advanced.func	if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]"            --title "HTTP PROXY URL"            --inputbox "\nEnter HTTP proxy URL:\n(e.g. http://proxy.local:8080)" 12 62 "$_http_proxy"            3>&1 1>&2 2>&3); then
@@ -628,6 +737,8 @@ vendor/core/ui/defaults.func	msg_custom "⚠️" "${YW}" "Disabling APT Cacher f
 vendor/core/ui/defaults.func	msg_ok "APT Cacher verified at ${_check_url}"
 vendor/core/ui/defaults.func	SSH=${var_ssh:-"no"}
 vendor/core/ui/defaults.func	msg_warn "Invalid APT Cacher address '$var_val' in $file, ignoring"
+vendor/core/ui/defaults.func	var_nesting=1          # Allow nesting (required for Docker/LXC in CT)
+vendor/core/ui/defaults.func	var_keyctl=0           # Allow keyctl() - needed for Docker (systemd-networkd workaround)
 vendor/core/ui/defaults.func	*'$('* | *'`'* | *';'* | *'&'* | *'<('*)
 vendor/core/ui/defaults.func	_ssh="${SSH:-no}"
 vendor/core/ui/defaults.func	done < <(printf '%s\n' "${!_own[@]}" | sort)
@@ -697,6 +808,7 @@ vendor/core/vm/cloud-init.func	- User, Password, SSH Keys
 vendor/core/vm/cloud-init.func	if ! (whiptail --backtitle "Proxmox VE Helper Scripts" --title "CLOUD-INIT"        --yesno "Enable Cloud-Init for VM configuration?\n\nCloud-Init allows automatic configuration of:\n• User accounts and passwords\n• SSH keys\n• Network settings (DHCP/Static)\n• DNS configuration\n\nYou can also configure these settings later in Proxmox UI." 16 68); then
 vendor/core/vm/cloud-init.func	echo -e "${TAB:-  }${DGN:-}Password: ${BGN:-}${CLOUDINIT_PASSWORD:-none (SSH key only)}${CL:-}"
 vendor/core/vm/cloud-init.func	echo "  Password: ${CLOUDINIT_PASSWORD:-none (SSH key only)}"
+vendor/core/vm/cloud-init.func	else (.name | test("^(docker|br-|veth|podman|cni|flannel|cali|cilium|kube|virbr|lxc|vnet|tun|tap|wg|tailscale|zt)") | not)
 vendor/core/vm/cloud-init.func	if timeout 10 ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null        "${CLOUDINIT_USER:-root}@${vm_ip}" "cloud-init status --wait" 2>/dev/null; then
 vendor/core/vm/cloud-init.func	eval "$_OLD_SET_STATE"
 vendor/core/vm/common.func	jq | curl | pv | unzip | zstd | bzip2 | gzip | openssl | wget | rsync) echo "$1" ;;
@@ -709,14 +821,27 @@ vendor/core/vm/common.func	code="$(curl "${opts[@]}" "$url" 2>/dev/null)" || cod
 vendor/core/vm/common.func	_vm_download() {
 vendor/core/vm/common.func	curl -q --proto "=https" --proto-redir "=https" -f#SL --retry 3 --retry-delay 5 -C - -o "$part" "$url" || rc=$?
 vendor/core/vm/common.func	msg_error "Failed to download ${name} (curl exit ${rc}${why})"
+vm/docker-vm.sh	[[ ${PXS_MODE:-} == docker ]] || exit 115
 vm/docker-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 vm/docker-vm.sh	_cs_source_func pve/vm-core.func
+vm/docker-vm.sh	APP="Docker"
+vm/docker-vm.sh	NSAPP="docker-vm"
+vm/docker-vm.sh	elif ! OS_CHOICE=$(whiptail --backtitle "Proxmox VE Helper Scripts" --title "SELECT OS" --radiolist      "Choose Operating System for Docker VM" 15 68 5      "debian13" "Debian 13 (Trixie) - Latest" ON      "debian12" "Debian 12 (Bookworm) - Stable" OFF      "ubuntu2604" "Ubuntu 26.04 LTS (Resolute)" OFF      "ubuntu2404" "Ubuntu 24.04 LTS (Noble)" OFF      "ubuntu2204" "Ubuntu 22.04 LTS (Jammy)" OFF      3>&1 1>&2 2>&3); then
 vm/docker-vm.sh	echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/20261209-2687/debian-${OS_VERSION}-generic-${arch}-20261209-2687.qcow2"
 vm/docker-vm.sh	echo "https://cloud.debian.org/images/cloud/${OS_CODENAME}/20261209-2687/debian-${OS_VERSION}-nocloud-${arch}-20261209-2687.qcow2"
 vm/docker-vm.sh	echo "https://cloud-images.ubuntu.com/$OS_CODENAME/$build/$OS_CODENAME-server-cloudimg-$arch.img"
+vm/docker-vm.sh	HN="docker"
+vm/docker-vm.sh	vm_prompt_hostname "docker"
+vm/docker-vm.sh	if vm_confirm_advanced_settings "Ready to create a Docker VM?"; then
+vm/docker-vm.sh	echo -e "${CREATING}${BOLD}${DGN}Creating a Docker VM using the above advanced settings${CL}"
 vm/docker-vm.sh	$STD apt-get -qq install lsb-release dhcpcd-base -y 2>/dev/null || true
+vm/docker-vm.sh	CACHE_FILE="$CACHE_DIR/docker-$(basename "$(dirname "$URL")")-$(basename "$URL")"
+vm/docker-vm.sh	msg_info "Preparing ${OS_DISPLAY} image with Docker"
+vm/docker-vm.sh	WORK_FILE="$TEMP_DIR/docker.qcow2"
 vm/docker-vm.sh	DOCKER_SETUP=$(_pxs_file "install/$PXS_APP-guest.sh") || exit 115
+vm/docker-vm.sh	msg_info "Installing Docker from its signed package repository"
 vm/docker-vm.sh	if virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
+vm/docker-vm.sh	msg_ok "Installed Docker"
 vm/docker-vm.sh	msg_info "Finalizing image (hostname, SSH config)"
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config" >/dev/null 2>&1 || true
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config" >/dev/null 2>&1 || true
@@ -726,7 +851,17 @@ vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "mkdir -p /etc/s
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf << EOF
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/install-docker.service << "DOCKERSERVICE"
+vm/docker-vm.sh	Description=Install Docker on First Boot
+vm/docker-vm.sh	ConditionPathExists=!/root/.docker-installed
 vm/docker-vm.sh	ExecStart=/bin/bash /root/install-docker.sh firstboot
+vm/docker-vm.sh	systemctl enable install-docker.service' || { msg_error "Could not stage Docker first boot"; exit 115; }
+vm/docker-vm.sh	msg_info "Creating Docker VM shell"
+vm/docker-vm.sh	msg_info "Starting Docker VM"
+vm/docker-vm.sh	msg_ok "Started Docker VM"
+vm/docker-vm.sh	echo -e "\n${INFO}${BOLD}${GN}Docker VM Configuration Summary:${CL}"
+vm/docker-vm.sh	echo -e "${TAB}${DGN}Docker: ${BGN}Pre-installed (signed packages)${CL}"
+vm/docker-vm.sh	echo -e "${TAB}${DGN}Docker: ${BGN}Installing on first boot${CL}"
+vm/docker-vm.sh	echo -e "${TAB}${YW}⚠️  Check progress: ${BL}cat /var/log/install-docker.log${CL}"
 vm/haos-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 vm/haos-vm.sh	_cs_source_func pve/vm-core.func
 vm/haos-vm.sh	URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"

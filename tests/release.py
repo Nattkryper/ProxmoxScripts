@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+from unittest.mock import patch
 import tarfile
 from tempfile import TemporaryDirectory
 
@@ -25,12 +26,22 @@ def reject(func, *args):
 def check(kit, signed):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        output, sha, identity = bundle.build(folder)
+        # Reproduce the historical release from its own source, independently of
+        # the current lab registry. Never execute files from the extracted tree.
+        ref = "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3"
+        source = folder / "source"
+        source.mkdir()
+        tree = subprocess.check_output(["git", "archive", ref], cwd=ROOT)
+        with tarfile.open(fileobj=io.BytesIO(tree)) as archive:
+            archive.extractall(source, filter="data")
+        with patch.object(bundle, "ROOT", source), patch.object(
+                bundle, "ADDED", bundle.ADDED - {"upstream/four-lxcs.json"}):
+            output, sha, identity = bundle.build(folder)
         raw = (kit / "manifest.json").read_bytes()
         meta = json.loads(raw)
         assert sha == meta["bundle_sha256"] and identity == meta["candidate_id"]
         for path, digest in meta["sha256"].items():
-            assert vr.digest((ROOT / path).read_bytes()) == digest
+            assert vr.digest(((ROOT if path.startswith("tools/") else source) / path).read_bytes()) == digest
         data = output.read_bytes()
         assert vr.unpack(data, identity, folder / "contents") == meta["apps"]
         reject(vr.unpack, data, "0" * 64, folder / "bad")

@@ -41,7 +41,7 @@ export DIAGNOSTICS=yes TELEMETRY_URL=https://invalid.example
 export COMMUNITY_SCRIPTS_CORE_URL=https://invalid.example
 verify_only() (source ./pilot.sh "$1" verify)
 verify_only "$PXS_ID"
-[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos\nvaultwarden\nnginxproxymanager' ]] || fail registry-list
+[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos\nvaultwarden\nnginxproxymanager\nmqtt\nzigbee2mqtt\njellyfin\ncalibre-web-automated' ]] || fail registry-list
 reject verify_only "$(printf '%064d' 0)"
 (
   export PXS_ROOT="$extra_root" PXS_ID="$extra_id"
@@ -63,12 +63,25 @@ reject pxs_select ../adguard
 reject pxs_select update-docker
 reject pxs_select update-update-adguard
 (
-  for slug in vaultwarden nginxproxymanager; do (
+  for slug in vaultwarden nginxproxymanager mqtt zigbee2mqtt jellyfin calibre-web-automated; do (
     pxs_select "$slug"
     NSAPP=$slug var_install=$slug-install var_os=debian
     pxs_check_ct
     var_os=alpine
-    if [[ $slug == vaultwarden ]]; then pxs_check_ct; else reject pxs_check_ct; fi
+    if [[ $slug == vaultwarden || $slug == zigbee2mqtt ]]; then pxs_check_ct; else reject pxs_check_ct; fi
+    var_os=ubuntu
+    if [[ $slug == jellyfin ]]; then pxs_check_ct; else reject pxs_check_ct; fi
+    if [[ $slug == mqtt || $slug == jellyfin ]]; then
+      _cs_source_func lib/forge.func
+      url=$(awk -v app="$slug" '$1==app {print $3}' policy/artifacts.lock)
+      pxs_digest "$url" >/dev/null
+      reject pxs_apt_repo other "$url" invalid none gpg
+      curl() { return 7; }
+      reject pxs_apt_repo "$slug" "$url" invalid none gpg
+      curl() { while [[ $1 != -o ]]; do shift; done; echo damaged >"$2"; }
+      install() { unexpected install; }
+      reject pxs_apt_repo "$slug" "$url" invalid none gpg
+    fi
   ); (
     pxs_select "update-$slug"
     [[ $PXS_ENTRY == "ct/$slug.sh" ]] || fail updater

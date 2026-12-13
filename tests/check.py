@@ -16,7 +16,7 @@ import bundle
 
 SENSITIVE = re.compile(
     r"https?://|/dev/(?:tcp|udp)|\b(?:curl|wget|git|nc|ssh|scp|socat|eval|source|"
-    r"build_node|runuser|pxs_unpack|cargo|yarn|make|apt-get|apt|apk|pveam|pip|npm|dnf|yum|virt-customize|lxc-attach|"
+    r"docker|mosquitto_passwd|pnpm|pxs_apt_repo|pxs_digest|build_node|runuser|pxs_unpack|cargo|yarn|make|apt-get|apt|apk|pveam|pip|npm|dnf|yum|virt-customize|lxc-attach|"
     r"bash|sh|ash|_cs_source_func|_cs_fetch_text|_vm_download)\b|"
     r"^\s*\.\s|[<>]\(|\bpct\s+(?:exec|push)\b", re.I)
 DENY = re.compile(
@@ -63,17 +63,17 @@ def provenance(files):
         paths.add(name)
     require(paths == {p for p in blobs if p.startswith(("ct/", "install/", "vm/", "vendor/"))
                       or p == "LICENSE"}, "incomplete pristine inventory")
-    extra = manifest["expansion"]
-    ref = extra["pristine_commit"]
-    diff = subprocess.check_output(["git", "diff", "--name-only", ref + "^", ref], cwd=ROOT)
-    added = set(diff.decode().splitlines()) - {extra["inventory"]}
-    for entry in json.loads(files[extra["inventory"]]):
-        name = entry["file"]
-        blob = subprocess.check_output(["git", "ls-tree", ref, "--", name], cwd=ROOT)
-        require(blob.decode().split() == [entry["mode"], "blob", entry["blob"], name], name)
-        added.remove(name)
-        paths.add(name)
-    require(not added, "untracked imports")
+    for extra in (manifest["expansion"], manifest["four_lxcs"]):
+        ref = extra["pristine_commit"]
+        diff = subprocess.check_output(["git", "diff", "--name-only", ref + "^", ref], cwd=ROOT)
+        added = set(diff.decode().splitlines()) - {extra["inventory"]}
+        for entry in json.loads(files[extra["inventory"]]):
+            name = entry["file"]
+            blob = subprocess.check_output(["git", "ls-tree", ref, "--", name], cwd=ROOT)
+            require(blob.decode().split() == [entry["mode"], "blob", entry["blob"], name], name)
+            added.remove(name)
+            paths.add(name)
+        require(not added, "untracked imports")
     for src, observed in zip(imports, manifest["observed_sources"], strict=True):
         require(all(src[k] == observed[k] for k in ("repository", "commit", "tree")), "pins")
         license_file = files[src["prefix"] + "LICENSE"]
@@ -86,7 +86,7 @@ def check_registry(files):
     lock = files["policy/artifacts.lock"].decode()
     apps = bundle.applications(registry)
     urls = bundle.locked_urls(apps, lock)
-    require({"adguard", "docker", "haos", "nginxproxymanager", "vaultwarden"} <= apps.keys(), "missing pilot")
+    require({"adguard", "docker", "haos", "nginxproxymanager", "vaultwarden", "mqtt", "zigbee2mqtt", "calibre-web-automated", "jellyfin"} <= apps.keys(), "missing pilot")
     example = "sample\tct\tdebian\tsample\t-\t-\t-\t-\t-\n"
     expanded = bundle.applications(registry + example)
     require(expanded["sample"][0] == {"ct/sample.sh", "install/sample-install.sh",
@@ -146,6 +146,19 @@ def check_artifacts(files, urls):
                       if app == "vaultwarden" else ("--frozen-lockfile", "--ignore-scripts",
                       "IP_RANGES_FETCH_ENABLED=false", 'app.listen(3000, "127.0.0.1"', "/etc/npm.env")):
             require(guard in script, guard)
+    for slug, guards in {
+        "mqtt": ("allow_anonymous false", "mosquitto_passwd -U", "openssl rand", "pxs_apt_repo mqtt"),
+        "jellyfin": ("jellyfin-ffmpeg8", "pxs_apt_repo jellyfin", "8096/health"),
+        "calibre-web-automated": ("@sha256:$digest", "--pull=never", "pxs_digest", "mkdir /srv/cwa"),
+        "zigbee2mqtt": ("--frozen-lockfile", "User=zigbee2mqtt", "zigbee2mqtt-openrc", "Z2M_ONBOARD_URL"),
+    }.items():
+        text = files[f"install/{slug}-install.sh"].decode()
+        for guard in guards:
+            require(guard in text, f"{slug} missing {guard}")
+        direct = re.findall(r'(?:pxs_unpack|pxs_apt_repo \w+|pxs_digest) "(https://[^"]+)"', text)
+        resolved = {url.replace("$arch", cpu) for url in direct for cpu in ("x64", "arm64")}
+        require(resolved == urls[slug] and len(resolved) == (4 if slug == "zigbee2mqtt" else 1),
+                f"{slug} dependency mapping")
     haos = files["vm/haos-vm.sh"].decode()
     stable = re.search(r"^stable=([0-9.]+)$", haos, re.M)[1]
     expected = {re.search(r'^URL="([^"]+)"', haos, re.M)[1].replace("${BRANCH}", stable)}

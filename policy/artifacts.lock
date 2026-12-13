@@ -28,3 +28,10 @@ nginxproxymanager	71d49935bdc186dafc1f4b0a8ba44dba1bf4abc8ca52d4621f2039ec8fdcc9
 nginxproxymanager	2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152  https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.xz
 nginxproxymanager	d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
 nginxproxymanager	c17d3797fb9a9115bf375e31bfd30058cac6bc9c3b8807a3d8cb2094794b51ca  https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz
+mqtt	dc76d16438b81587e43578245fa657d621d5e1cdf17a8f449992ab8da9ced8cc  https://repo.mosquitto.org/debian/mosquitto-repo.gpg
+jellyfin	a0cde241ae297fa6f0265c0bf15ce9eb9ee97c008904a59ab367a67d59532839  https://repo.jellyfin.org/jellyfin_team.gpg.key
+zigbee2mqtt	4656624bd0d19a62eab785d91d0cb70e9bf2fe7b731ab78104d847aee97f39cd  https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4
+zigbee2mqtt	c332207e738f84b7ccf95d5f21f6fdf10b0dc5b133f0a349834a26fd17abacd8  https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz
+calibre-web-automated	5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679  https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8
+zigbee2mqtt	1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz
+zigbee2mqtt	e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz

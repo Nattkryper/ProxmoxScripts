@@ -5,40 +5,47 @@
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://jellyfin.org/
 
-source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+source "${PXS_ROOT:?}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
+_cs_source_func lxc/install.func
+_cs_source_func lib/forge.func
 color
 verb_ip6
 catch_errors
 setting_up_container
 network_check
 update_os
-
-msg_custom "ℹ️" "${GN}" "If NVIDIA GPU passthrough is detected, you'll be asked whether to install drivers in the container"
+umask 022
 
 msg_info "Installing Dependencies"
-ensure_dependencies libjemalloc2
+$STD apt-get install -y libjemalloc2 logrotate
 if [[ ! -f /usr/lib/libjemalloc.so ]]; then
   ln -sf "/usr/lib/$(arch_resolve "x86_64-linux-gnu" "aarch64-linux-gnu")/libjemalloc.so.2" /usr/lib/libjemalloc.so
 fi
 msg_ok "Installed Dependencies"
 
 msg_info "Setting up Jellyfin Repository"
-JELLYFIN_REPO_URL="https://repo.jellyfin.org/$(get_os_info id)"
-JELLYFIN_SUITE="$(get_fallback_suite "$(get_os_info id)" "$(get_os_info codename)" "$JELLYFIN_REPO_URL")"
-setup_deb822_repo \
-  "jellyfin" \
-  "https://repo.jellyfin.org/jellyfin_team.gpg.key" \
-  "$JELLYFIN_REPO_URL" \
-  "$JELLYFIN_SUITE"
+source /etc/os-release || exit 115
+case "$ID:$VERSION_CODENAME" in
+  ubuntu:noble) repo=https://repo.jellyfin.org/ubuntu suite=noble ;;
+  debian:trixie) repo=https://repo.jellyfin.org/debian suite=trixie ;;
+  *) msg_error "Expected Ubuntu 24.04 or Debian 13"; exit 115 ;;
+esac
+pxs_apt_repo jellyfin "https://repo.jellyfin.org/jellyfin_team.gpg.key" "$repo" "$suite" asc || exit 115
 msg_ok "Set up Jellyfin Repository"
 
 msg_info "Installing Jellyfin"
-ensure_dependencies jellyfin jellyfin-ffmpeg8
+$STD apt-get install -y jellyfin jellyfin-ffmpeg8
 ln -sf /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/bin/ffmpeg
 ln -sf /usr/lib/jellyfin-ffmpeg/ffprobe /usr/bin/ffprobe
 msg_ok "Installed Jellyfin"
 
-setup_hwaccel "jellyfin"
+for group in render video; do
+  if getent group "$group" >/dev/null; then usermod -aG "$group" jellyfin; fi
+done
+if [[ -e /dev/nvidia0 ]]; then
+  msg_warn "NVIDIA driver installation is manual. Use a driver matching the host."
+fi
 
 msg_info "Configuring Jellyfin"
 # Configure log rotation to prevent disk fill (keeps fail2ban compatibility) (PR: #1690 / Issue: #11224)
@@ -57,6 +64,7 @@ EOF
 chown -R jellyfin:adm /etc/jellyfin
 sleep 10
 systemctl restart jellyfin
+curl -qfsS --retry 20 --retry-delay 3 --retry-connrefused --max-time 5 http://127.0.0.1:8096/health >/dev/null || exit 115
 msg_ok "Configured Jellyfin"
 
 motd_ssh

@@ -59,3 +59,20 @@ pxs_unpack() (
     tar -xf "$tmp/archive" --no-same-owner --no-same-permissions --strip-components=1 -C "$tmp/tree" &&
     mv -T "$tmp/tree" "$dest" || exit 115
 )
+
+# Use a digest-bound repository key only for the selected APT source.
+pxs_apt_repo() (
+  local name=$1 key=$2 uri=$3 suite=$4 ext=$5 tmp digest target
+  [[ $name == "$PXS_APP" && $name =~ ^[a-z0-9-]+$ && $ext =~ ^(asc|gpg)$ ]] || exit 115
+  digest=$(pxs_digest "$key") || exit 115
+  tmp=$(mktemp -d) || exit 115
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl -qfsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 3 -o "$tmp/key" "$key" &&
+    pxs_verify "$tmp/key" "$digest" || exit 115
+  target="/etc/apt/keyrings/$name.$ext"
+  install -D -m 644 "$tmp/key" "$target" || exit 115
+  printf 'Types: deb\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: %s\n' \
+    "$uri" "$suite" "$target" >"$tmp/repo" || exit 115
+  install -m 644 "$tmp/repo" "/etc/apt/sources.list.d/$name.sources" || exit 115
+  apt-get -o APT::Update::Error-Mode=any update || exit 115
+)

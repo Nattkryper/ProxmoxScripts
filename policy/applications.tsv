@@ -3,3 +3,7 @@ docker	vm	-	docker	guest	-	-	-	-
 haos	vm	-	homeassistantos	-	-	-	-	-
 vaultwarden	ct	debian,alpine	vaultwarden	-	-	-	-	-
 nginxproxymanager	ct	debian	nginxproxymanager	-	-	-	-	-
+mqtt	ct	debian	mqtt	-	-	-	-	-
+zigbee2mqtt	ct	debian,alpine	zigbee2mqtt	-	-	-	-	-
+jellyfin	ct	ubuntu,debian	jellyfin	-	-	-	-	-
+calibre-web-automated	ct	debian	calibre-web-automated	-	-	-	-	-

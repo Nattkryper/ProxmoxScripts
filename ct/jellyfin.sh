@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+[[ ${PXS_MODE:-} == jellyfin || ${PXS_MODE:-} == update-jellyfin ]] || exit 115
+source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
+_cs_source_func core/build.func
 # Copyright (c) 2021-2026 tteck
 # Author: tteck (tteckster)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
@@ -31,42 +33,10 @@ function update_script() {
     exit
   fi
 
-  if ! grep -qEi 'ubuntu' /etc/os-release && [[ "$(arch_resolve)" == "amd64" ]]; then
-    msg_info "Updating Intel Dependencies"
-    rm -f ~/.intel-* || true
-
-    # Fetch compute-runtime first so /tmp/gh_rel.json is populated for IGC tag resolution
-    fetch_and_deploy_gh_release "intel-libgdgmm12" "intel/compute-runtime" "binary" "latest" "" "libigdgmm12_*_amd64.deb"
-
-    local igc_tag
-    _resolve_igc_tag igc_tag
-
-    fetch_and_deploy_gh_release "intel-igc-core-2" "intel/intel-graphics-compiler" "binary" "$igc_tag" "" "intel-igc-core-2_*_amd64.deb"
-    fetch_and_deploy_gh_release "intel-igc-opencl-2" "intel/intel-graphics-compiler" "binary" "$igc_tag" "" "intel-igc-opencl-2_*_amd64.deb"
-    fetch_and_deploy_gh_release "intel-opencl-icd" "intel/compute-runtime" "binary" "latest" "" "intel-opencl-icd_*_amd64.deb"
-    msg_ok "Updated Intel Dependencies"
-  fi
-
-  msg_info "Setting up Jellyfin Repository"
-  JELLYFIN_REPO_URL="https://repo.jellyfin.org/$(get_os_info id)"
-  JELLYFIN_SUITE="$(get_fallback_suite "$(get_os_info id)" "$(get_os_info codename)" "$JELLYFIN_REPO_URL")"
-  setup_deb822_repo \
-    "jellyfin" \
-    "https://repo.jellyfin.org/jellyfin_team.gpg.key" \
-    "$JELLYFIN_REPO_URL" \
-    "$JELLYFIN_SUITE"
-  msg_ok "Set up Jellyfin Repository"
-
-  msg_info "Updating Jellyfin"
-  ensure_dependencies libjemalloc2
-  if [[ ! -f /usr/lib/libjemalloc.so ]]; then
-    ln -sf "/usr/lib/$(arch_resolve "x86_64-linux-gnu" "aarch64-linux-gnu")/libjemalloc.so.2" /usr/lib/libjemalloc.so
-  fi
-  $STD apt -y upgrade
-  $STD apt -y --with-new-pkgs upgrade jellyfin jellyfin-server jellyfin-ffmpeg8
-  ln -sf /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/bin/ffmpeg
-  ln -sf /usr/lib/jellyfin-ffmpeg/ffprobe /usr/bin/ffprobe
-  msg_ok "Updated Jellyfin"
+  [[ -s /etc/apt/sources.list.d/jellyfin.sources && -s /etc/apt/keyrings/jellyfin.asc ]] || exit 115
+  $STD apt-get update
+  $STD apt-get upgrade -y
+  systemctl restart jellyfin
   msg_ok "Updated successfully!"
   exit
 }

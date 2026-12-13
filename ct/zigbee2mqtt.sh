@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+[[ ${PXS_MODE:-} == zigbee2mqtt || ${PXS_MODE:-} == update-zigbee2mqtt ]] || exit 115
+source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
+_cs_source_func core/build.func
 # Copyright (c) 2021-2026 tteck
 # Author: tteck (tteckster)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
@@ -9,7 +11,8 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 APP="Zigbee2MQTT"
 var_tags="${var_tags:-smarthome;zigbee;mqtt}"
 var_arm64="${var_arm64:-yes}"
-var_unprivileged="${var_unprivileged:-0}"
+# Avoid automatically passing through all host USB devices.
+var_unprivileged="${var_unprivileged:-1}"
 if [[ -z "${var_os:-}" ]] && command -v pveversion >/dev/null 2>&1; then
   var_os=$(msg_menu "Choose the container OS" \
     "debian" "Debian 13" \
@@ -39,43 +42,10 @@ update_deb_based() {
     exit
   fi
 
-  if check_for_gh_release "Zigbee2MQTT" "Koenkk/zigbee2mqtt"; then
-    NODE_VERSION="24" NODE_MODULE="pnpm@$(curl -fsSL https://raw.githubusercontent.com/Koenkk/zigbee2mqtt/master/package.json | jq -r '.packageManager | split("@")[1]')" setup_nodejs
-    msg_info "Stopping Service"
-    systemctl stop zigbee2mqtt
-    msg_ok "Stopped Service"
-
-    msg_info "Creating Backup"
-    ensure_dependencies zstd
-    mkdir -p /opt/backups
-    BACKUP_VERSION="$(<"$HOME/.zigbee2mqtt")"
-    BACKUP_FILE="$(mktemp "/opt/backups/${APP}_backup_${BACKUP_VERSION}_XXXXXX.tar.zst")"
-    tar -cf - -C /opt zigbee2mqtt | $STD zstd -q -f -o "$BACKUP_FILE" || {
-      local backup_exit_code=$?
-      rm -f "$BACKUP_FILE"
-      return "$backup_exit_code"
-    }
-    ls -t /opt/backups/${APP}_backup_*.tar.zst 2>/dev/null | tail -n +6 | xargs -r rm -f
-    msg_ok "Backup Created (${BACKUP_VERSION})"
-
-    create_backup /opt/zigbee2mqtt/data
-
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "Zigbee2MQTT" "Koenkk/zigbee2mqtt" "tarball" "latest" "/opt/zigbee2mqtt"
-
-    restore_backup
-
-    msg_info "Updating Zigbee2MQTT"
-    cd /opt/zigbee2mqtt
-    grep -q "^packageImportMethod" ./pnpm-workspace.yaml 2>/dev/null || echo "packageImportMethod: hardlink" >>./pnpm-workspace.yaml
-    $STD pnpm install --frozen-lockfile
-    $STD pnpm build
-    msg_ok "Updated Zigbee2MQTT"
-
-    msg_info "Starting Service"
-    systemctl start zigbee2mqtt
-    msg_ok "Started Service"
-    msg_ok "Updated successfully!"
-  fi
+  $STD apt-get update
+  $STD apt-get upgrade -y
+  systemctl restart zigbee2mqtt
+  msg_warn "Zigbee2MQTT and Node stay pinned until a reviewed migration."
 }
 
 update_alpine() {
@@ -97,4 +67,5 @@ description
 msg_ok "Completed successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Access it using the following URL:${CL}"
-echo -e "${GATEWAY}${BGN}http://${IP}:9442${CL}"
+echo -e "${GATEWAY}${BGN}http://${IP}:8080${CL}"
+msg_warn "Complete onboarding on a private network. Configure an MQTT broker and a network coordinator or pass through your serial device."
