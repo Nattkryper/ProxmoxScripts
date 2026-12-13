@@ -20,10 +20,10 @@ esac
 for tool in curl sha256sum tar python3 mktemp; do
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 127; }
 done
-readonly commit=356fcdfcdb762ad4d168c71e041342f8486a01ba
-readonly source_sha=a41c9b14f5163bb6f946c61e8e06f5b9ff75aa648a3636f2eb58c7c17daab4ea
-readonly archive_sha=f7fc58683c3b85796fe0ab4bc3d61bd72644335a282e1e6e39b77de98bd767c7
-readonly id=c63211ac44c3e84c9c61854cd5ecfd6f8b1bfd62fca32e6607e6b98e60ee8d35
+readonly commit=0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3
+readonly source_sha=ca67e747ca2da63c548bacbaf6bca1e147e75d2fc1675578a74489a573513e96
+readonly archive_sha=4e7ddf894b2947941a63e36eab090e616b2128978a953d0602faa6e18b984bf8
+readonly id=350520381be192f5099cd5df602fe185fa4198ed0d6858836fcd34654856c2bb
 
 work=$(mktemp -d /tmp/proxmoxscripts.XXXXXXXXXX)
 readonly work
