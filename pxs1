@@ -1,0 +1,142 @@
+#!/usr/bin/python3 -I
+"""Root-owned launcher. GitHub selects a candidate, the local key authorizes it."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+PROJECT = "Nattkryper/ProxmoxScripts"
+SIGNER = "Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMOdYQS1tI34he4IMCgiN7gmQHf39Ew5OqSlyexP3iMzAAAABHNzaDo= ProxmoxScripts-release"
+API = f"https://api.github.com/repos/{PROJECT}/releases/latest"
+RAW = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags"
+STATE = Path("/var/lib/pxs1")
+FLOOR = ("v0.1.0", "87c00d7524c6ca165f8127c10432a70cc78f0be6b4b493d32f033a5bf347cb18")
+VERIFIER = "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f"
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def version(tag):
+    require(isinstance(tag, str) and re.fullmatch(r"v(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", tag),
+            "Expected a stable vMAJOR.MINOR.PATCH tag")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def check_floor(tag, digest, previous):
+    old, old_hash = previous
+    require(re.fullmatch("[a-f0-9]{64}", old_hash), "Invalid local release record")
+    require(version(tag) >= version(old), f"Refusing rollback from {old} to {tag}")
+    require(tag != old or digest == old_hash, f"Refusing a different manifest for {tag}")
+
+
+def fetch(url, path, limit):
+    # No redirects, credentials, shell interpolation or API-provided asset URLs.
+    subprocess.run(["curl", "-qfsS", "--proto", "=https", "--connect-timeout", "15",
+                    "--max-time", "90", "--retry", "2", "--max-filesize", str(limit),
+                    "-o", str(path), url], check=True)
+    require(0 < path.stat().st_size <= limit, "Invalid download size")
+
+
+def discover(work):
+    path = work / "latest.json"
+    fetch(API, path, 1024 * 1024)
+    release = json.loads(path.read_bytes())
+    tag = release["tag_name"]
+    version(tag)
+    require(release["draft"] is False and release["prerelease"] is False and
+            release["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
+            "Expected a published release for this repository")
+    return tag
+
+
+def authenticate(work, tag, previous):
+    base = f"{RAW}/{tag}/release/{tag}"
+    manifest = work / "manifest.json"
+    sig = work / "manifest.json.sig"
+    signers = work / "allowed_signers"
+    signers.write_text(SIGNER + "\n", encoding="ascii")
+    fetch(base + "/manifest.json", manifest, 1024 * 1024)
+    raw = manifest.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    check_floor(tag, digest, FLOOR)
+    check_floor(tag, digest, previous)
+    fetch(base + "/manifest.json.sig", sig, 16384)
+    subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", str(signers), "-I", PROJECT,
+                    "-n", "proxmoxscripts-release", "-s", str(sig)], input=raw, check=True)
+    meta = json.loads(raw)
+    require(meta["project"] == PROJECT and meta["version"] == tag and
+            meta["channel"] == "install-tested" and
+            meta["authorization"] == "requires detached owner signature",
+            "Wrong release project, version or approval scope")
+    require(meta["sha256"]["tools/verify_release.py"] == VERIFIER,
+            "Verifier changed. A separately approved launcher upgrade is required.")
+    verifier = work / "verify_release.py"
+    fetch(f"{RAW}/{tag}/tools/verify_release.py", verifier, 131072)
+    require(hashlib.sha256(verifier.read_bytes()).hexdigest() == VERIFIER, "Modified verifier")
+    archive = work / "bundle.tar"
+    fetch(base + "/bundle.tar", archive, 64 * 1024 * 1024)
+    require(hashlib.sha256(archive.read_bytes()).hexdigest() == meta["bundle_sha256"], "Modified bundle")
+    return digest, [sys.executable, "-I", str(verifier), str(work), str(signers), tag, digest]
+
+
+def prepare(work, state, mode="verify"):
+    record = state / "highest"
+    previous = FLOOR
+    if record.is_symlink():
+        raise ValueError("Unsafe release record")
+    if record.exists():
+        previous = record.read_text(encoding="ascii").split()
+        check_floor(*previous, FLOOR)
+    tag = discover(work)
+    digest, command = authenticate(work, tag, previous)
+    print(f"ProxmoxScripts {tag} | Signed fresh installs", flush=True)
+    # Only advance after signature, archive, full inventory and local pilot checks.
+    subprocess.run(command + ["verify"], check=True,
+                   stdout=None if mode == "verify" else subprocess.DEVNULL)
+    if not record.exists() or tuple(previous) != (tag, digest):
+        with tempfile.NamedTemporaryFile(dir=state, delete=False) as pending:
+            pending.write(f"{tag} {digest}\n".encode("ascii"))
+            pending.flush()
+            os.fsync(pending.fileno())
+        os.replace(pending.name, record)
+    return command
+
+
+def main():
+    import fcntl
+    require(os.geteuid() == 0, "Run as root on Proxmox VE")
+    mode = sys.argv[1] if len(sys.argv) > 1 else "menu"
+    require(len(sys.argv) <= 2 and re.fullmatch("[a-z][a-z0-9-]*", mode),
+            "Use pxs1 [menu|list|verify|application]")
+    os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+    os.umask(0o077)
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    info = STATE.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
+            "Expected a private root-owned /var/lib/pxs1")
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        # Serialize discovery and promotion, then keep this run on its verified kit.
+        fd = os.open(STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            command = prepare(Path(folder), STATE, mode)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if mode != "verify":
+            subprocess.run(command + [mode], check=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, ValueError, TypeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"pxs1 stopped: {error}")
