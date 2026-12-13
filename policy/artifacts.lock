@@ -15,3 +15,16 @@ docker	e429865ad84a083a84fdbd51bf6fd6e4174bbb1610ba0d72ca01014c656d45bc  https:/
 adguard	65272303eebdbf85f12a752e3c6e779c2761aa77f98ee03f9ff20134314fec2c  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_amd64.tar.gz
 adguard	811d8c8a0ef66cc2950b98b0becf62d2f065b0306d2d8b5fba4f60c763ea0835  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_arm64.tar.gz
 haos	756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
+vaultwarden	6be37dcc95b91a058ecbe614f1a7acff68ca8d23dc2c016cec18517c7173e4cc  https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/1.37.5
+vaultwarden	354de9056c871e48db84975985e7d57c111ac6537bd4e4720488019e8638060f  https://github.com/dani-garcia/bw_web_builds/releases/download/v2026.10.1/bw_web_v2026.10.1.tar.gz
+vaultwarden	53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a  https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+vaultwarden	5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0  https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+vaultwarden	2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f  https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+vaultwarden	acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25  https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+vaultwarden	109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958  https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+vaultwarden	e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52  https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+nginxproxymanager	e083a580f9a71dea870e49e00b6abade954539e75e6059f38d9230ecdb76ccb3  https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v2.17.1
+nginxproxymanager	71d49935bdc186dafc1f4b0a8ba44dba1bf4abc8ca52d4621f2039ec8fdcc95f  https://openresty.org/download/openresty-1.31.9.1.tar.gz
+nginxproxymanager	2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152  https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.xz
+nginxproxymanager	d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
+nginxproxymanager	c17d3797fb9a9115bf375e31bfd30058cac6bc9c3b8807a3d8cb2094794b51ca  https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz

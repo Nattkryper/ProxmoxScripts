@@ -41,7 +41,7 @@ export DIAGNOSTICS=yes TELEMETRY_URL=https://invalid.example
 export COMMUNITY_SCRIPTS_CORE_URL=https://invalid.example
 verify_only() (source ./pilot.sh "$1" verify)
 verify_only "$PXS_ID"
-[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos' ]] || fail registry-list
+[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos\nvaultwarden\nnginxproxymanager' ]] || fail registry-list
 reject verify_only "$(printf '%064d' 0)"
 (
   export PXS_ROOT="$extra_root" PXS_ID="$extra_id"
@@ -62,6 +62,21 @@ reject pxs_select unknown
 reject pxs_select ../adguard
 reject pxs_select update-docker
 reject pxs_select update-update-adguard
+(
+  for slug in vaultwarden nginxproxymanager; do (
+    pxs_select "$slug"
+    NSAPP=$slug var_install=$slug-install var_os=debian
+    pxs_check_ct
+    var_os=alpine
+    if [[ $slug == vaultwarden ]]; then pxs_check_ct; else reject pxs_check_ct; fi
+  ); (
+    pxs_select "update-$slug"
+    [[ $PXS_ENTRY == "ct/$slug.sh" ]] || fail updater
+    reject pxs_digest https://invalid.example
+  ); done
+  pxs_select nginxproxymanager
+  reject pxs_digest https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/1.37.5
+)
 ha_url=https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
 (
   pxs_select haos
@@ -106,6 +121,16 @@ ha_url=https://github.com/home-assistant/operating-system/releases/download/18.4
   pxs_install_prebuild "$dest"
   [[ -f $dest/AdGuardHome ]] || fail deploy
   reject pxs_install_prebuild "$dest"
+  unpack="$PWD/stage/source"
+  url=https://invalid.example/test
+  pxs_unpack "$url" "$unpack"
+  [[ -s $unpack/AdGuardHome ]] || fail unpack
+  reject pxs_unpack "$url" "$unpack"
+  sum=$(printf '%064d' 0)
+  reject pxs_unpack "$url" "$unpack-bad"
+  curl() { return 7; }
+  reject pxs_unpack "$url" "$unpack-network"
+  [[ ! -e $unpack-bad && ! -e $unpack-network ]] || fail unpack-failure
   if compgen -G "$PWD/stage/.pxs.*" >/dev/null; then fail temp-cleanup; fi
   echo 'PASS registry, lock isolation, shared prebuild download and integrity failures'
 )

@@ -27,12 +27,15 @@ def lint():
     scripts = {n for n in files if n.endswith((".func", ".sh"))}
     pristine = json.loads(files["upstream/manifest.json"])["imports"][0]["pristine_commit"]
     selected = {entry["file"] for entry in json.loads(files["upstream/files.json"])}
+    extra = json.loads(files["upstream/manifest.json"])["expansion"]
+    added = {entry["file"] for entry in json.loads(files[extra["inventory"]])}
+    selected |= added
     with TemporaryDirectory() as tmp:
         base = Path(tmp)
         for name in selected & scripts:
             (base / name).parent.mkdir(parents=True, exist_ok=True)
             (base / name).write_bytes(subprocess.check_output(
-                ["git", "show", f"{pristine}:{name}"], cwd=ROOT))
+                ["git", "show", f"{extra['pristine_commit'] if name in added else pristine}:{name}"], cwd=ROOT))
         old = Counter(map(identity, warnings(base, selected & scripts)))
     current = warnings(ROOT, scripts | {"tests/mock.sh"})
     new = []

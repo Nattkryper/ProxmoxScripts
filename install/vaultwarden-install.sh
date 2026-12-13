@@ -5,49 +5,75 @@
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/dani-garcia/vaultwarden
 
-source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+source "${PXS_ROOT:?}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
+_cs_source_func lxc/install.func
+_cs_source_func lib/forge.func
 color
 verb_ip6
 catch_errors
 setting_up_container
 network_check
 update_os
+umask 022
 
 setup_deb_based() {
   msg_info "Installing Dependencies"
   $STD apt install -y \
     build-essential \
+    xz-utils \
     pkgconf \
     libssl-dev \
     libmariadb-dev-compat \
     libpq-dev \
     argon2 \
-    ssl-cert
+    openssl \
+    util-linux
   msg_ok "Installed Dependencies"
 
-  setup_rust
-  fetch_and_deploy_gh_release "vaultwarden" "dani-garcia/vaultwarden" "tarball" "latest" "/tmp/vaultwarden-src"
-
+  msg_info "Preparing locked Rust toolchain and Vaultwarden source"
+  local triple component work dir
+  triple="$(arch_resolve x86_64 aarch64)-unknown-linux-gnu"
+  work=$(mktemp -d /var/tmp/vw-build.XXXXXXXXXX) || exit 1
+  chmod 755 "$work"
+  for component in rustc cargo rust-std; do
+    pxs_unpack "https://static.rust-lang.org/dist/2026-10-15/$component-1.99.1-$triple.tar.xz" "$work/$component" || exit 115
+    dir=$component
+    [[ $dir != rust-std ]] || dir="rust-std-$triple"
+    mkdir -p "$work/toolchain"
+    cp -a "$work/$component/$dir/." "$work/toolchain/"
+  done
+  pxs_unpack "https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/1.37.5" "$work/source" || exit 115
   msg_info "Building Vaultwarden (Patience)"
-  cd /tmp/vaultwarden-src
-  VW_VERSION=$(get_latest_github_release "dani-garcia/vaultwarden")
-  export VW_VERSION
-  CARGO_BUILD_JOBS="$(get_parallel_jobs)" CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 $STD cargo build --features "sqlite,mysql,postgresql" --release
+  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin vw-build
+  mkdir "$work/home"
+  chown -R vw-build: "$work/source" "$work/home"
+  (
+    cd "$work/source" || exit 1
+    runuser -u vw-build -- env HOME="$work/home" PATH="$work/toolchain/bin:/usr/bin:/bin" \
+      VW_VERSION=1.37.5 CARGO_BUILD_JOBS="$(nproc)" CARGO_PROFILE_RELEASE_LTO=false \
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --features sqlite,mysql,postgresql --release
+  ) || exit 115
   msg_ok "Built Vaultwarden"
 
   msg_info "Setting up Vaultwarden"
   $STD addgroup --system vaultwarden
   $STD adduser --system --home /opt/vaultwarden --shell /usr/sbin/nologin --no-create-home --gecos 'vaultwarden' --ingroup vaultwarden --disabled-login --disabled-password vaultwarden
-  mkdir -p /opt/vaultwarden/{bin,data,web-vault}
-  cp target/release/vaultwarden /opt/vaultwarden/bin/
-  cd ~ && rm -rf /tmp/vaultwarden-src
+  install -d -m 755 /opt/vaultwarden/bin
+  install -d -m 700 -o vaultwarden -g vaultwarden /opt/vaultwarden/data
+  install -m 755 "$work/source/target/release/vaultwarden" /opt/vaultwarden/bin/
+  userdel vw-build
+  rm -rf -- "$work"
+  pxs_unpack "https://github.com/dani-garcia/bw_web_builds/releases/download/v2026.10.1/bw_web_v2026.10.1.tar.gz" /opt/vaultwarden/web-vault || exit 115
+  [[ -s /opt/vaultwarden/web-vault/index.html ]] || exit 115
   msg_ok "Set up Vaultwarden"
-
-  fetch_and_deploy_gh_release "vaultwarden_webvault" "dani-garcia/bw_web_builds" "prebuild" "latest" "/opt/vaultwarden/web-vault" "bw_web_*.tar.gz"
 
   msg_info "Configuring Vaultwarden"
   cat <<EOF >/opt/vaultwarden/.env
 ADMIN_TOKEN=''
+SIGNUPS_ALLOWED=false
+DISABLE_ICON_DOWNLOAD=true
+PUSH_ENABLED=false
 ROCKET_ADDRESS=0.0.0.0
 ROCKET_TLS='{certs="/opt/vaultwarden/ssl-cert-snakeoil.pem",key="/opt/vaultwarden/ssl-cert-snakeoil.key"}'
 DATA_FOLDER=/opt/vaultwarden/data
@@ -55,14 +81,12 @@ DATABASE_MAX_CONNS=10
 WEB_VAULT_FOLDER=/opt/vaultwarden/web-vault
 WEB_VAULT_ENABLED=true
 EOF
-  mv /etc/ssl/certs/ssl-cert-snakeoil.pem /opt/vaultwarden/
-  mv /etc/ssl/private/ssl-cert-snakeoil.key /opt/vaultwarden/
-
-  chown -R vaultwarden:vaultwarden /opt/vaultwarden/
-  chown root:root /opt/vaultwarden/bin/vaultwarden
-  chmod +x /opt/vaultwarden/bin/vaultwarden
-  chown -R root:root /opt/vaultwarden/web-vault/
-  chmod +r /opt/vaultwarden/.env
+  openssl req -x509 -nodes -days 365 -newkey rsa:4096 -subj "/CN=localhost" \
+    -addext "subjectAltName=DNS:localhost" -keyout /opt/vaultwarden/ssl-cert-snakeoil.key \
+    -out /opt/vaultwarden/ssl-cert-snakeoil.pem
+  chgrp vaultwarden /opt/vaultwarden/{.env,ssl-cert-snakeoil.key}
+  chmod 640 /opt/vaultwarden/{.env,ssl-cert-snakeoil.key}
+  chmod -R a+rX /opt/vaultwarden/web-vault
   msg_ok "Configured Vaultwarden"
 
   msg_info "Creating Service"
@@ -98,6 +122,7 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 [Install]
 WantedBy=multi-user.target
 EOF
+  systemctl daemon-reload
   systemctl enable -q --now vaultwarden
   msg_ok "Created Service"
 }
@@ -110,13 +135,15 @@ setup_alpine() {
   msg_ok "Installed Dependencies"
 
   msg_info "Installing Alpine-Vaultwarden"
-  $STD apk add --no-cache vaultwarden
+  $STD apk add --no-cache vaultwarden vaultwarden-openrc
   sed -i 's|export WEB_VAULT_ENABLED=.*|export WEB_VAULT_ENABLED=true|' /etc/conf.d/vaultwarden
+  printf '%s\n' 'export SIGNUPS_ALLOWED=false' 'export DISABLE_ICON_DOWNLOAD=true' 'export PUSH_ENABLED=false' >>/etc/conf.d/vaultwarden
   echo -e "export ADMIN_TOKEN=''" >>/etc/conf.d/vaultwarden
+  chmod 600 /etc/conf.d/vaultwarden
   echo -e "export ROCKET_ADDRESS=0.0.0.0" >>/etc/conf.d/vaultwarden
   echo -e "export ROCKET_TLS='{certs=\"/etc/ssl/certs/vaultwarden-selfsigned.crt\",key=\"/etc/ssl/private/vaultwarden-selfsigned.key\"}'" >>/etc/conf.d/vaultwarden
   $STD openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout /etc/ssl/private/vaultwarden-selfsigned.key -out /etc/ssl/certs/vaultwarden-selfsigned.crt -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost"
-  chown vaultwarden:vaultwarden /etc/ssl/certs/vaultwarden-selfsigned.crt
+  chmod 600 /etc/ssl/private/vaultwarden-selfsigned.key
   chown vaultwarden:vaultwarden /etc/ssl/private/vaultwarden-selfsigned.key
   msg_ok "Installed Alpine-Vaultwarden"
 
@@ -131,6 +158,7 @@ setup_alpine() {
 }
 
 run_os_setup
+curl -qkfsS --retry 10 --retry-delay 2 --retry-connrefused --max-time 5 https://127.0.0.1:8000/alive >/dev/null || exit 115
 
 motd_ssh
 customize

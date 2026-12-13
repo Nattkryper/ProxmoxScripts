@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+[[ ${PXS_MODE:-} == vaultwarden || ${PXS_MODE:-} == update-vaultwarden ]] || exit 115
+source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
+pxs_select "$PXS_MODE" || exit 115
+_cs_source_func core/build.func
 # Copyright (c) 2021-2026 tteck
 # Author: tteck (tteckster)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
@@ -33,133 +35,53 @@ variables
 color
 catch_errors
 
-update_deb_based() {
-  if [[ ! -f /etc/systemd/system/vaultwarden.service ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit
-  fi
-
-  VAULT=$(get_latest_github_release "dani-garcia/vaultwarden")
-  WVRELEASE=$(get_latest_github_release "dani-garcia/bw_web_builds")
-
-  UPD=$(msg_menu "Vaultwarden Update Options" \
-    "1" "Update VaultWarden + Web-Vault" \
-    "2" "Set Admin Token")
-
-  if [ "$UPD" == "1" ]; then
-    INSTALLED_VERSION="$(/opt/vaultwarden/bin/vaultwarden --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
-    if [[ -n "$INSTALLED_VERSION" ]] &&
-      ! grep -qxF "$INSTALLED_VERSION" "$HOME/.vaultwarden" 2>/dev/null; then
-      printf '%s\n' "$INSTALLED_VERSION" >"$HOME/.vaultwarden"
-    fi
-    if check_for_gh_release "vaultwarden" "dani-garcia/vaultwarden"; then
-      fetch_and_deploy_gh_release "vaultwarden" "dani-garcia/vaultwarden" "tarball" "latest" "/tmp/vaultwarden-src"
-
-      msg_info "Updating VaultWarden to $VAULT (Patience)"
-      cd /tmp/vaultwarden-src
-      VW_VERSION="$VAULT"
-      export VW_VERSION
-      CARGO_BUILD_JOBS="$(get_parallel_jobs)" CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 $STD cargo build --features "sqlite,mysql,postgresql" --release
-      msg_ok "Built VaultWarden ${VAULT}"
-
-      msg_info "Stopping Service"
-      systemctl stop vaultwarden
-      msg_ok "Stopped Service"
-
-      if [[ -f /usr/bin/vaultwarden ]]; then
-        cp target/release/vaultwarden /usr/bin/
+vaultwarden_maintenance() {
+  local config=$1 data=$2 prefix=$3 choice token hash salt
+  choice=$(msg_menu "Vaultwarden Update Options" \
+    "1" "Update distribution packages and restart" \
+    "2" "Set admin token for invitations")
+  case "$choice" in
+    1)
+      if [[ -f /etc/alpine-release ]]; then
+        $STD apk -U upgrade
       else
-        cp target/release/vaultwarden /opt/vaultwarden/bin/
+        $STD apt-get update
+        $STD apt-get upgrade -y
+        msg_warn "Vaultwarden and Web Vault stay pinned. A new application version needs a reviewed migration."
       fi
-      cd ~ && rm -rf /tmp/vaultwarden-src
-      msg_ok "Updated VaultWarden to ${VAULT}"
-
-      msg_info "Starting Service"
-      systemctl start vaultwarden
-      msg_ok "Started Service"
-    else
-      msg_ok "VaultWarden is already up-to-date"
-    fi
-
-    if check_for_gh_release "vaultwarden_webvault" "dani-garcia/bw_web_builds"; then
-      msg_info "Stopping Service"
-      systemctl stop vaultwarden
-      msg_ok "Stopped Service"
-
-      msg_info "Updating Web-Vault to $WVRELEASE"
-      rm -rf /opt/vaultwarden/web-vault
-      mkdir -p /opt/vaultwarden/web-vault
-
-      fetch_and_deploy_gh_release "vaultwarden_webvault" "dani-garcia/bw_web_builds" "prebuild" "latest" "/opt/vaultwarden/web-vault" "bw_web_*.tar.gz"
-
-      chown -R root:root /opt/vaultwarden/web-vault/
-      msg_ok "Updated Web-Vault to ${WVRELEASE}"
-
-      msg_info "Starting Service"
-      systemctl start vaultwarden
-      msg_ok "Started Service"
-    else
-      msg_ok "Web-Vault is already up-to-date"
-    fi
-
-    msg_ok "Updated successfully!"
-    exit
-  fi
-
-  if [ "$UPD" == "2" ]; then
-    if [[ "${PHS_SILENT:-0}" == "1" ]]; then
-      msg_warn "Set Admin Token requires interactive mode, skipping."
-      exit
-    fi
-    read -r -s -p "Set the ADMIN_TOKEN: " NEWTOKEN
-    echo ""
-    if [[ -n "$NEWTOKEN" ]]; then
-      ensure_dependencies argon2
-      TOKEN=$(echo -n "${NEWTOKEN}" | argon2 "$(openssl rand -base64 32)" -t 2 -m 16 -p 4 -l 64 -e)
-      sed -i "s|ADMIN_TOKEN=.*|ADMIN_TOKEN='${TOKEN}'|" /opt/vaultwarden/.env
-      if [[ -f /opt/vaultwarden/data/config.json ]]; then
-        sed -i "s|\"admin_token\":.*|\"admin_token\": \"${TOKEN}\"|" /opt/vaultwarden/data/config.json
+      ;;
+    2)
+      [[ -t 0 && ${PHS_SILENT:-0} != 1 ]] || exit 1
+      if [[ -e $data/config.json ]]; then
+        msg_error "Saved admin settings take precedence. Change the admin token from the admin panel."
+        exit 1
       fi
-      systemctl restart vaultwarden
-      msg_ok "Admin token updated"
-    fi
-    exit
+      read -r -s -p "New admin token (at least 24 characters): " token
+      echo
+      (( ${#token} >= 24 )) || { msg_error "Token too short"; exit 1; }
+      salt=$(openssl rand -hex 16) || exit 1
+      hash=$(printf '%s' "$token" | argon2 "$salt" -id -t 2 -m 16 -p 1 -e) || exit 1
+      unset token
+      [[ $hash == '$argon2id$'* ]] || exit 1
+      grep -q "^${prefix}ADMIN_TOKEN=" "$config" || exit 1
+      sed -i "s|^${prefix}ADMIN_TOKEN=.*|${prefix}ADMIN_TOKEN='$hash'|" "$config"
+      unset hash
+      ;;
+    *) exit 1 ;;
+  esac
+  if [[ -f /etc/alpine-release ]]; then
+    rc-service vaultwarden restart
+  else
+    systemctl restart vaultwarden
   fi
 }
 
-update_alpine() {
-  CHOICE=$(msg_menu "Vaultwarden Update Options" \
-    "1" "Update Vaultwarden" \
-    "2" "Reset ADMIN_TOKEN")
+update_deb_based() {
+  vaultwarden_maintenance /opt/vaultwarden/.env /opt/vaultwarden/data ""
+}
 
-  case $CHOICE in
-  1)
-    $STD apk -U upgrade
-    rc-service vaultwarden restart -q
-    msg_ok "Updated successfully!"
-    exit
-    ;;
-  2)
-    if [[ "${PHS_SILENT:-0}" == "1" ]]; then
-      msg_warn "Reset ADMIN_TOKEN requires interactive mode, skipping."
-      exit
-    fi
-    read -r -s -p "Setup your ADMIN_TOKEN (make it strong): " NEWTOKEN
-    echo ""
-    if [[ -n "$NEWTOKEN" ]]; then
-      if ! command -v argon2 >/dev/null 2>&1; then apk add argon2 &>/dev/null; fi
-      TOKEN=$(echo -n "${NEWTOKEN}" | argon2 "$(openssl rand -base64 32)" -e -id -k 19456 -t 2 -p 1)
-      if [[ ! -f /var/lib/vaultwarden/config.json ]]; then
-        sed -i "s|export ADMIN_TOKEN=.*|export ADMIN_TOKEN='${TOKEN}'|" /etc/conf.d/vaultwarden
-      else
-        sed -i "s|\"admin_token\": .*|\"admin_token\": \"${TOKEN}\",|" /var/lib/vaultwarden/config.json
-      fi
-      rc-service vaultwarden restart -q
-      msg_ok "Admin token updated"
-    fi
-    exit
-    ;;
-  esac
+update_alpine() {
+  vaultwarden_maintenance /etc/conf.d/vaultwarden /var/lib/vaultwarden "export "
 }
 
 function update_script() {
@@ -177,3 +99,4 @@ msg_ok "Completed successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Access it using the following URL:${CL}"
 echo -e "${GATEWAY}${BGN}https://${IP}:8000${CL}"
+msg_warn "Signups are off. Configure trusted TLS, then use update in the guest to set the admin token and invite users via /admin."

@@ -88,5 +88,10 @@
         "pve/vm-core.func": "4218776a26bb6fab9bd65620fd035ae65158599a"
       }
     }
-  ]
+  ],
+  "expansion": {
+    "inventory": "upstream/expansion.json",
+    "pristine_commit": "cffdcc98e3de3af4939c629c82f6672333e945d4",
+    "selection": "Two CT entries, their guest installers and headers from the same two upstream pins."
+  }
 }

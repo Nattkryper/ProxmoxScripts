@@ -1,3 +1,5 @@
 adguard	ct	debian,alpine	adguard	-	AdguardTeam/AdGuardHome	v1.0.2	AdGuardHome_linux_{arch}.tar.gz	AdGuardHome
 docker	vm	-	docker	guest	-	-	-	-
 haos	vm	-	homeassistantos	-	-	-	-	-
+vaultwarden	ct	debian,alpine	vaultwarden	-	-	-	-	-
+nginxproxymanager	ct	debian	nginxproxymanager	-	-	-	-	-

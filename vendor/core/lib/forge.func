@@ -44,3 +44,18 @@ fetch_and_deploy_release() (
 fetch_and_deploy_gh_release() {
   fetch_and_deploy_release github "$1" "$2" "${3:-tarball}" "${4:-latest}" "${5:-}" "${6:-}" "${7:-}"
 }
+
+# Unpack an independently pinned single-root source or toolchain archive.
+# The destination must be new and its parent controlled by the installer.
+pxs_unpack() (
+  local url=$1 dest=$2 digest tmp
+  [[ $dest == /* && ! -e $dest && ! -L $dest ]] || exit 115
+  digest=$(pxs_digest "$url") || exit 115
+  tmp=$(mktemp -d "${dest%/*}/.pxs.XXXXXXXXXX") || exit 115
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl -q --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 20 --retry 3 -o "$tmp/archive" "$url" &&
+    pxs_verify "$tmp/archive" "$digest" &&
+    mkdir "$tmp/tree" &&
+    tar -xf "$tmp/archive" --no-same-owner --no-same-permissions --strip-components=1 -C "$tmp/tree" &&
+    mv -T "$tmp/tree" "$dest" || exit 115
+)

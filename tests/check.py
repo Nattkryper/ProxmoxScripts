@@ -16,7 +16,7 @@ import bundle
 
 SENSITIVE = re.compile(
     r"https?://|/dev/(?:tcp|udp)|\b(?:curl|wget|git|nc|ssh|scp|socat|eval|source|"
-    r"apt-get|apt|apk|pveam|pip|npm|dnf|yum|virt-customize|lxc-attach|"
+    r"build_node|runuser|pxs_unpack|cargo|yarn|make|apt-get|apt|apk|pveam|pip|npm|dnf|yum|virt-customize|lxc-attach|"
     r"bash|sh|ash|_cs_source_func|_cs_fetch_text|_vm_download)\b|"
     r"^\s*\.\s|[<>]\(|\bpct\s+(?:exec|push)\b", re.I)
 DENY = re.compile(
@@ -63,6 +63,17 @@ def provenance(files):
         paths.add(name)
     require(paths == {p for p in blobs if p.startswith(("ct/", "install/", "vm/", "vendor/"))
                       or p == "LICENSE"}, "incomplete pristine inventory")
+    extra = manifest["expansion"]
+    ref = extra["pristine_commit"]
+    diff = subprocess.check_output(["git", "diff", "--name-only", ref + "^", ref], cwd=ROOT)
+    added = set(diff.decode().splitlines()) - {extra["inventory"]}
+    for entry in json.loads(files[extra["inventory"]]):
+        name = entry["file"]
+        blob = subprocess.check_output(["git", "ls-tree", ref, "--", name], cwd=ROOT)
+        require(blob.decode().split() == [entry["mode"], "blob", entry["blob"], name], name)
+        added.remove(name)
+        paths.add(name)
+    require(not added, "untracked imports")
     for src, observed in zip(imports, manifest["observed_sources"], strict=True):
         require(all(src[k] == observed[k] for k in ("repository", "commit", "tree")), "pins")
         license_file = files[src["prefix"] + "LICENSE"]
@@ -75,7 +86,7 @@ def check_registry(files):
     lock = files["policy/artifacts.lock"].decode()
     apps = bundle.applications(registry)
     urls = bundle.locked_urls(apps, lock)
-    require({"adguard", "docker", "haos"} <= apps.keys(), "missing pilot")
+    require({"adguard", "docker", "haos", "nginxproxymanager", "vaultwarden"} <= apps.keys(), "missing pilot")
     example = "sample\tct\tdebian\tsample\t-\t-\t-\t-\t-\n"
     expanded = bundle.applications(registry + example)
     require(expanded["sample"][0] == {"ct/sample.sh", "install/sample-install.sh",
@@ -96,7 +107,7 @@ def check_registry(files):
         raise AssertionError("accepted invalid or cross-app lock")
     for path, data in files.items():
         if path.startswith(("vendor/core/", "lib/")) and path.endswith(".func"):
-            require(b"adguard" not in data.lower(), f"app-specific framework {path}")
+            require(all(app.encode() not in data.lower() for app in ("adguard", "vaultwarden", "nginxproxymanager")), f"app-specific framework {path}")
     return urls
 
 
@@ -122,6 +133,19 @@ def check_extension(work, base):
 
 def check_artifacts(files, urls):
     docker = files["vm/docker-vm.sh"].decode()
+    for app, count in (("vaultwarden", 8), ("nginxproxymanager", 5)):
+        script = files[f"install/{app}-install.sh"].decode()
+        expected = set()
+        for url in re.findall(r'pxs_unpack "(https://[^"]+)"', script):
+            for arch, cpu in (("x64", "x86_64"), ("arm64", "aarch64")):
+                for part in ("cargo", "rustc", "rust-std"):
+                    expected.add(url.replace("$component", part).replace("$arch", arch)
+                                 .replace("$triple", cpu + "-unknown-linux-gnu"))
+        require(len(expected) == count and expected == urls[app], app + " asset isolation")
+        for guard in (("SIGNUPS_ALLOWED=false", "PUSH_ENABLED=false", "--locked", "DISABLE_ICON_DOWNLOAD=true")
+                      if app == "vaultwarden" else ("--frozen-lockfile", "--ignore-scripts",
+                      "IP_RANGES_FETCH_ENABLED=false", 'app.listen(3000, "127.0.0.1"', "/etc/npm.env")):
+            require(guard in script, guard)
     haos = files["vm/haos-vm.sh"].decode()
     stable = re.search(r"^stable=([0-9.]+)$", haos, re.M)[1]
     expected = {re.search(r'^URL="([^"]+)"', haos, re.M)[1].replace("${BRANCH}", stable)}
@@ -178,7 +202,7 @@ def check():
             subprocess.run(shell + ["-n", script.relative_to(ROOT).as_posix()], check=True)
         print(f"PASS Bash syntax for {len(scripts)} files", flush=True)
         with tarfile.open(work / "test.tar.gz", "w:gz") as fixture:
-            entry = tarfile.TarInfo("./AdGuardHome/AdGuardHome")
+            entry = tarfile.TarInfo("AdGuardHome/AdGuardHome")
             payload = b"#!/bin/sh\nexit 87\n"
             entry.mode, entry.size = 0o755, len(payload)
             fixture.addfile(entry, io.BytesIO(payload))
