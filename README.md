@@ -2,6 +2,31 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
+## Lab branch only · four unsigned LXC candidates
+
+Use a disposable Proxmox node and an isolated network. Paste the block into the root Bash shell to define a temporary helper and check the download. The immutable URL and SHA-256 come from the candidate review. This build has no YubiKey signature. Never use the production launcher for an unsigned test. Closing the shell removes the helper. Created guests remain.
+
+```bash
+pxstest() {
+  local p
+  p=$(curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/beb0f78ccc477483c1e28f0413049d62f91bb2d7/lab.sh) || return 1
+  [[ $(sha256sum <<<"$p") == ffc1010a8245644b10c6b9b246d0d680530b98323bae1c115082e1cb503c48ba* ]] || { echo "Checksum failed"; return 1; }
+  bash -pc "$p" -- "$@"
+}
+pxstest verify
+```
+
+Run one at a time in the same shell.
+
+```bash
+pxstest mqtt
+pxstest zigbee2mqtt
+pxstest calibre-web-automated
+pxstest jellyfin
+```
+
+Read the [lab checklist and dependency review](docs/four-lxcs.md) before installing. Port 1883 is unencrypted. Use a test coordinator and private management network. Calibre-Web-Automated deletes staged imports. Use copies only. The instructions below are for the separate production release.
+
 ## v0.1.0 · Signed fresh installs
 
 Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
