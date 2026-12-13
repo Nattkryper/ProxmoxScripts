@@ -1,0 +1,27 @@
+#!/bin/bash -p
+# SHA-256 verify this file before its first use. Contains the release trust anchor.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset CDPATH
+umask 077
+readonly base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/743c34b284d42acefc222aacb75d1e8a78a3e28e
+readonly manifest=87c00d7524c6ca165f8127c10432a70cc78f0be6b4b493d32f033a5bf347cb18
+readonly verifier=e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f
+[[ $# -le 1 ]] || exit 64
+for tool in curl ssh-keygen python3 sha256sum mktemp; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 127; }
+done
+dir=$(mktemp -d /tmp/pxs.XXXXXXXXXX)
+trap 'rm -rf -- "$dir"' EXIT
+cd "$dir"
+fetch() {
+  curl -qfsS --proto '=https' --connect-timeout 15 --max-time 90 --retry 2 "$base/$1" -o "${1##*/}"
+}
+printf '%s\n' 'Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMOdYQS1tI34he4IMCgiN7gmQHf39Ew5OqSlyexP3iMzAAAABHNzaDo= ProxmoxScripts-release' >signers
+fetch tools/verify_release.py
+echo "$verifier  verify_release.py" | sha256sum -c -
+for file in manifest.json manifest.json.sig bundle.tar; do
+  fetch "release/v0.1.0/$file"
+done
+echo "ProxmoxScripts v0.1.0 | Fresh installs only. Original payload retains its lab warnings."
+python3 -I verify_release.py . signers v0.1.0 "$manifest" "${1:-menu}"
