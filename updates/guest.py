@@ -511,7 +511,7 @@ def menu(app="vaultwarden"):
         step("Checking the local installation...", 5)
         return result
     print(paint("1;36", "\n  ╭" + "─" * 54 + "╮\n  │  " +
-                f"{title:<28} ProxmoxScripts v0.3 lab│\n  ╰" + "─" * 54 + "╯"))
+                f"{BRAND:<52}│\n  ╰" + "─" * 54 + "╯"))
     print(paint("1;34", f"\n  📋  {title} Update Options\n"))
     for number, label in enumerate(labels, 1):
         print("    " + paint("1;36", f"{number})") + " " + label)
@@ -606,7 +606,8 @@ def install_menu(folder):
     runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
               f"echo '{sha}  /usr/local/bin/{payload.name}' | sha256sum -c - >/dev/null\n"
               f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
-    previous = {"b1f642eca04cc1921be7ba18bcdedafba73d75f4864f2fb1e520c83ff28b9d40",
+    previous = {"ccc62d832c02f0bbc39ade34e2e5516db541f2073c4f559615f1a96de64e27db",
+                "b1f642eca04cc1921be7ba18bcdedafba73d75f4864f2fb1e520c83ff28b9d40",
                 "214e364f1e3273b23cfc13c5da947a85adc2eb2c9be73868295bf02b559bf42f",
                 "1de2636e129b8155450edccbc14a50b71049959e4abcd3645a90f24f4d62e672"}
     require(not upper.is_symlink() and (not upper.exists() or (upper.is_file() and
@@ -941,7 +942,7 @@ def current_version(app, root):
                 "Expected original running CWA container and mounts")
         return ref[len(IMAGE):]
     if app == "adguard":
-        result = run(root / "AdGuardHome", "--version")
+        result = run(root / "AdGuardHome", "--version", cwd=root)
         match = re.search(rb"\bv([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", result)
         require(match, "Unrecognized AdGuard Home version")
         value = match[1].decode()
@@ -1043,6 +1044,8 @@ def deploy(app, root, candidate, target):
         if app in ("adguard", CWA):
             run("cp", "-a", "--reflink=auto", root, save / "next", limit=1800)
             if app == "adguard":
+                (save / "next/AdGuardHome.sig").unlink(missing_ok=True)
+                shutil.copyfile(candidate / "AdGuardHome.sig", save / "next/AdGuardHome.sig")
                 (save / "next/AdGuardHome").unlink()
                 shutil.copyfile(candidate / "AdGuardHome", save / "next/AdGuardHome")
                 (save / "next/AdGuardHome").chmod(0o755)
@@ -1096,20 +1099,113 @@ def deploy(app, root, candidate, target):
     done("Verified the new version and local service. Keep the backup private.")
 
 
+AG_KEY = "28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6"
+PUBLISHERS = {
+    "adguard": ("AdguardTeam/AdGuardHome", "v"),
+    NPM: ("NginxProxyManager/nginx-proxy-manager", "v"),
+    Z2M: ("Koenkk/zigbee2mqtt", ""),
+    CWA: ("crocodilestick/Calibre-Web-Automated", "v"),
+}
+
+
+def publisher(work, app, current):
+    # Release metadata is a discovery hint, never permission to run code.
+    repo, prefix = PUBLISHERS[app]
+    step("Looking up the stable publisher release", 30)
+    path = work / "publisher.json"
+    download(f"https://api.github.com/repos/{repo}/releases/latest", path, 2**20)
+    info = json.loads(path.read_bytes())
+    tag = info["tag_name"]
+    require(isinstance(tag, str) and tag.startswith(prefix) and info["draft"] is False
+            and info["prerelease"] is False and info["html_url"] == f"https://github.com/{repo}/releases/tag/{tag}",
+            "Unexpected publisher or release channel")
+    target = tag[len(prefix):]
+    parsed = version(target)
+    require(target == ".".join(map(str, parsed)), "Noncanonical release")
+    note(f"Publisher lists stable version {target}.")
+    if app == CWA:
+        path = work / "image.json"
+        download(f"https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/{tag}",
+                 path, 2**20)
+        image = json.loads(path.read_bytes())
+        require(image["name"] == tag and re.fullmatch(r"sha256:[0-9a-f]{64}", image["digest"]),
+                "Unexpected Docker Hub tag or digest")
+        if image["digest"] == "sha256:" + current:
+            done("Installed digest matches the stable Docker Hub tag.")
+        else:
+            note("Different image. Publisher proof unavailable. Signed approval required.")
+        return
+    if parsed <= version(current):
+        done("No newer stable version advertised.")
+        return
+    if app != "adguard":
+        note("No trusted publisher signature for this build. Signed catalog approval required.")
+        return
+    if parsed[:2] != version(current)[:2]:
+        note("Major or minor upgrade requires a reviewed migration.")
+        return
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    require(arch, "Unsupported CPU")
+    name = f"AdGuardHome_linux_{arch}.tar.gz"
+    matches = [asset for asset in info["assets"] if asset["name"] == name]
+    require(len(matches) == 1, "Missing or ambiguous Linux archive")
+    asset = matches[0]
+    url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+    require(asset["browser_download_url"] == url and asset["state"] == "uploaded"
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""), "Invalid Linux asset")
+    return {"to": target, "arch": arch, "sha256": asset["digest"][7:]}
+
+
+def adguard_binary(work, archive, target):
+    # Never extract unsigned files or use archive-supplied modes and paths.
+    folder = work / "adguard-verified"
+    folder.mkdir(mode=0o700)
+    expected = {"AdGuardHome": 192 << 20, "AdGuardHome.sig": 16384}
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            name = member.name.removeprefix("./")
+            if name not in ("AdGuardHome/AdGuardHome", "AdGuardHome/AdGuardHome.sig"):
+                continue
+            file = name.split("/")[1]
+            require(file in expected and member.isfile() and not member.issparse()
+                    and 0 < member.size <= expected.pop(file), "Unsafe or duplicate AdGuard file")
+            with (folder / file).open("xb") as out:
+                shutil.copyfileobj(tar.extractfile(member), out)
+    require(not expected, "Missing AdGuard executable or signature")
+    binary = folder / "AdGuardHome"
+    verify(work, AG_KEY, folder / "AdGuardHome.sig", binary)
+    binary.chmod(0o700)
+    require(current_version("adguard", folder) == target, "Signed binary version differs from release")
+    done(f"AdGuard signature and binary version {target} verified.")
+    return folder
+
+
 def migration(app, opts):
     root = ROOTS[app]
     require(root.resolve() == root and root.is_dir() and not root.is_mount(), "Expected stock guest layout")
     health(app)
+    if app == "adguard":
+        require(shutil.which("gpgv", path=ENV["PATH"]), "Install gpgv from the OS repository to verify AdGuard.")
+        with tempfile.TemporaryDirectory() as tmp:
+            verify(Path(tmp), AG_KEY, root / "AdGuardHome.sig", root / "AdGuardHome")
+        done("Installed AdGuard signature verified.")
     current = current_version(app, root)
     done(f"Installed    {NAMES[app]}  ·  {current}")
-    step("Checking for a YubiKey-approved upgrade", 25)
+    step("Verifying the signed migration catalog", 25)
     with tempfile.TemporaryDirectory(dir=root.parent, prefix=".pxs-stage-") as tmp:
         work = Path(tmp)
         row = catalog(work, app, current, opts.approved)
-        if not row or opts.check:
+        if not row and not opts.approved:
+            row = publisher(work, app, current)
+        if not row:
             return
         target = row["to"]
-        if not confirm("Stage the verified upgrade and restart?"):
+        if app == "adguard":
+            step("Checking the AdGuard archive and publisher signature", 40)
+            url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz"
+            download(url, work / "vendor.tar.gz", 256 << 20, row["sha256"])
+            verified = adguard_binary(work, work / "vendor.tar.gz", target)
+        if opts.check or not confirm("Stage the verified upgrade and restart?"):
             return
         paths = [root] + ([Path("/data")] if app == NPM else [])
         mounts = [l.split()[4] for l in Path("/proc/self/mountinfo").read_text().splitlines()]
@@ -1124,21 +1220,21 @@ def migration(app, opts):
             require(config["database"]["knex"]["connection"]["filename"] == "/data/database.sqlite"
                     and Path("/data/database.sqlite").is_file() and not Path("/data/database.sqlite").is_symlink(),
                     "Expected local SQLite")
-        step("Downloading and checking the approved application", 40)
+        step("Preparing the verified application", 45)
         candidate = work / "source"
-        if app == CWA:
+        if app == "adguard":
+            candidate = verified
+        elif app == CWA:
             run("docker", "pull", IMAGE + target, stream=True, limit=1800)
         else:
             url = {
-                "adguard": f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz",
                 Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
                 NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
             }[app]
             download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
             unpack(work / "source.tar.gz", candidate)
-            if app != "adguard":
-                step("Building with the locked dependencies", 55)
-                candidate = node_build(work, app, candidate, target)
+            step("Building with the locked dependencies", 55)
+            candidate = node_build(work, app, candidate, target)
         require(current_version(app, root) == current, "Installation changed during staging")
         size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
         require(shutil.disk_usage(root).free > size + (128 << 20), "Insufficient backup space")
@@ -1280,6 +1376,40 @@ def execute(opts, staging):
 
 
 KEYS = {
+    AG_KEY: (
+        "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"
+        "cL6fWUKSsQ+SN/U0tWpzrXE="
+    ),
     TAG_KEY: """
 mQINBFuZjkABEACqg/KOGvyKzJcylaPLfLwnPkDRcv7KQnYeyTRkca3fDfxLF+4L
 2k5pFbVMhtnd+zSGApECRrY2cK7OfmCQO4SLsVkLYY3Lbr2D4rU+hGc4x4btunoR

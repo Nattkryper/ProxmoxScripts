@@ -48,8 +48,9 @@ def inspect(files):
                                       line, re.I), "Unexpected dependency in NIC tool")
             original = line
             if name == "updates/guest.py":
-                # Only the two fixed release lookups and the signed data directory are allowed.
-                for allowed in ('https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest',
+                # Only the fixed release lookups and the signed data directory are allowed.
+                for allowed in ('https://api.github.com/repos/{repo}/releases/latest',
+                                'https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest',
                                 'https://api.github.com/repos/{PROJECT}/releases/latest',
                                 'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}'):
                     line = line.replace(allowed, "reviewed:" + allowed.split(".com/")[-1])

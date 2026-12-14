@@ -178,7 +178,7 @@ install_script() {
     if [ -z "$CHOICE" ]; then
       TMP_CHOICE=$(whiptail \
         --backtitle "${PXS_BACKTITLE}" \
-        --title "Community-Scripts Options" \
+        --title "${PXS_BACKTITLE} Options" \
         --ok-button "Select" --cancel-button "Exit Script" \
         --notags \
         --menu "\nChoose an option:\n Use TAB or Arrow keys to navigate, ENTER to select.\n" \
@@ -296,7 +296,7 @@ settings_menu() {
 
     local choice
     choice=$(whiptail --backtitle "${PXS_BACKTITLE}" \
-      --title "Community-Scripts SETTINGS Menu" \
+      --title "${PXS_BACKTITLE} Settings" \
       --ok-button "Select" --cancel-button "Exit Script" \
       --menu "\n\nChoose a settings option:\n\nUse Arrow keys to navigate, ENTER to select, TAB for buttons." 20 60 9 \
       "${settings_items[@]}" \

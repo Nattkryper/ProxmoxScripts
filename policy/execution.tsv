@@ -42,6 +42,8 @@ ct/zigbee2mqtt.sh	echo -e "${GATEWAY}${BGN}http://${IP}:8080${CL}"
 install/adguard-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/adguard-install.sh	_cs_source_func lxc/install.func
 install/adguard-install.sh	_cs_source_func lib/forge.func
+install/adguard-install.sh	$STD apt-get install -y gpgv || exit 115
+install/adguard-install.sh	$STD apk add --no-cache gpgv || exit 115
 install/calibre-web-automated-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/calibre-web-automated-install.sh	_cs_source_func lxc/install.func
 install/calibre-web-automated-install.sh	_cs_source_func lib/forge.func
@@ -241,7 +243,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 b09bf94c07e501a63d70f4d4f95bef1e74e6c17cc0843f86806d772cab9908f3
+updates/guest.py	sha256 9ba4c554d3fc1f23b22625205a22e0d4ccb6ce6f8f3da3cf10da6c372e5c1ac6
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -359,7 +361,7 @@ updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
 updates/guest.py	info = json.loads(run("docker", "inspect", CWA))[0]
 updates/guest.py	and info["Image"] == run("docker", "image", "inspect", "--format", "{{.Id}}", ref).decode().strip()
 updates/guest.py	and sorted((m["Source"], m["Destination"], m["RW"]) for m in info["Mounts"]) ==
-updates/guest.py	result = run(root / "AdGuardHome", "--version")
+updates/guest.py	result = run(root / "AdGuardHome", "--version", cwd=root)
 updates/guest.py	run("useradd", "--system", "-M", "-U", "-s", "/usr/sbin/nologin", account)
 updates/guest.py	run("systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
 updates/guest.py	"PATH=/opt/node/bin:/opt/pnpm/bin:/usr/bin:/bin", "CI=true", "NO_UPDATE_NOTIFIER=1",
@@ -390,11 +392,18 @@ updates/guest.py	run("docker", "stop", held + "-failed")
 updates/guest.py	if app == NPM:
 updates/guest.py	run("docker", "rename", held, CWA)
 updates/guest.py	run("docker", "start", CWA)
+updates/guest.py	NPM: ("NginxProxyManager/nginx-proxy-manager", "v"),
+updates/guest.py	download(f"https://api.github.com/repos/{repo}/releases/latest", path, 2**20)
+updates/guest.py	and info["prerelease"] is False and info["html_url"] == f"https://github.com/{repo}/releases/tag/{tag}",
+updates/guest.py	download(f"https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/{tag}",
+updates/guest.py	"Unexpected Docker Hub tag or digest")
+updates/guest.py	done("Installed digest matches the stable Docker Hub tag.")
+updates/guest.py	url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+updates/guest.py	url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz"
 updates/guest.py	paths = [root] + ([Path("/data")] if app == NPM else [])
 updates/guest.py	if app == NPM:
 updates/guest.py	candidate = work / "source"
 updates/guest.py	run("docker", "pull", IMAGE + target, stream=True, limit=1800)
-updates/guest.py	"adguard": f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz",
 updates/guest.py	Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
 updates/guest.py	NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
 updates/guest.py	download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
@@ -681,7 +690,7 @@ vendor/core/lxc/install.func	cat <<EOF >/usr/local/bin/apt-proxy-detect.sh
 vendor/core/lxc/install.func	if nc -w1 -z "${_proxy_host}" ${_proxy_port}; then
 vendor/core/lxc/install.func	chmod +x /usr/local/bin/apt-proxy-detect.sh
 vendor/core/lxc/install.func	local PROFILE_FILE="/etc/profile.d/00_lxc-details.sh"
-vendor/core/lxc/install.func	echo -e "${GATEWAY:-}${YW:-}Provided by: ${GN:-}community-scripts ORG ${YW:-}| GitHub: ${GN:-}https://github.com/community-scripts/ProxmoxVE${CL:-}"
+vendor/core/lxc/install.func	echo -e "${GATEWAY:-}${YW:-}Provided by: ${GN:-}Dystem's Proxmox Scripts ${YW:-}| GitHub: ${GN:-}https://github.com/Nattkryper/ProxmoxScripts${CL:-}"
 vendor/core/lxc/install.func	echo -e "${YW:-} Repository: ${GN:-}https://github.com/community-scripts/DevScripts${CL:-}"
 vendor/core/lxc/install.func	Repository: https://github.com/community-scripts/DevScripts
 vendor/core/lxc/install.func	if [[ ! -f /etc/ssh/sshd_config ]]; then

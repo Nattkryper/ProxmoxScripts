@@ -1,4 +1,18 @@
-# Shared update menu · v0.3.0
+# Shared update menu · v0.4.0 test branch
+
+**Use the pinned test command in the branch README.** The v0.3.0 setup installs the earlier updater. The test file has a checksum pin only. No new release has been signed. Use a backed-up isolated clone and choose option 2 first. A check performs network lookups, verifies signatures and can download a candidate. A check never requests deployment. A failed catalog signature, malformed response or unavailable service stops the operation. Local `--approved` never enables alternate discovery.
+
+## Four application checks
+
+If the owner catalog has no applicable migration, the guest uses the fixed repository's GitHub latest stable release endpoint. The tag format, repository URL and release status must match. Numeric versions must be canonical. GitHub sees request metadata. The updater sends no local version, guest identity or health report. Calibre additionally queries Docker Hub for the public tag. Retain vendor lockfiles, confirmation, backup, deployment, health and recovery checks.
+
+* **AdGuard Home** requires gpgv on both Debian and Alpine. Verify the installed signature before reading the local version. A newer patch in the same major and minor series can use the official architecture-specific archive. Require its SHA-256, check the executable with [AdGuard's signing key](https://adguard-dns.io/kb/adguard-home/running-securely/#verify-releases) `28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6` and require the signed binary to report the advertised version. Only the executable and detached signature replace files in the staged copy. Major and minor upgrades require review. Signing key changes and revocations require maintenance. The publisher key is trusted for executable code, including the version check. No publisher signature authorizes a framework change.
+* **Nginx Proxy Manager and Debian Zigbee2MQTT** show the advertised version. The observed v2.17.1 and 2.14.4 tags are lightweight tags. A verified commit alone does not authenticate the mapping from release name to source. The build still requires a signed migration. Alpine Zigbee2MQTT continues to use APK.
+* **Calibre-Web-Automated** compares the installed image digest to Docker Hub's versioned tag. Matching metadata is informational. A changed digest still requires a signed migration. The [observed v4.0.8 workflow](https://github.com/crocodilestick/Calibre-Web-Automated/blob/v4.0.8/.github/workflows/docker-image-build-release.yml) disables provenance. No publisher signature was established.
+
+The v0.3.0 signed catalog and public lookups were tested off-host with simulated installed versions. They matched all four baseline versions. The amd64 AdGuard v1.0.2 archive matched the locked digest and its binary signature was independently checked. Real guest gpgv, rendered dialogs, deployments and live recovery remain unverified. The new branding covers the updater and future framework installs. Existing login profiles and historical bundles are left in place.
+
+## v0.3.0 background
 
 The owner reported all nine apps worked on the v0.3.0 test candidate. The exact checks, guest variants, upgrade paths, reboot and rollback results were not specified. This report does not cover the later Intel NIC host tool. It does not change pxs1, historical releases or running guests. Use isolated clones without real clients, with independent, restorable backups. Check-only operations can download metadata, refresh package lists, run configured package hooks and create temporary files. They do not request package installation or service restarts.
 
@@ -22,7 +36,7 @@ Use `update --text` for native terminal output. `update --check` remains a plain
 | Vaultwarden on Debian 13 | Signed Git tag and signed matching Web Vault or an explicitly signed owner manifest. See below. | Local copy, SQLite check and attempted rollback |
 | Mosquitto, Jellyfin, Docker Engine | Match the exact installed vendor source and key hash. Refresh signed APT indexes. Require the expected candidate origin and increasing version for changed application packages. Simulate before applying with removals disabled. | APT can install dependencies and restart services. Docker workloads and images are outside this operation. |
 | Alpine Vaultwarden and Zigbee2MQTT | APK refresh, installed package check, simulation and scoped upgrade including OpenRC companions | Relies on local repositories and APK trust roots |
-| AdGuard Home on either OS | Owner-approved archive digest, reported version, copy and service check | Original tree retained during binary swap |
+| AdGuard Home on either OS | Publisher-signed patch or reviewed migration, archive digest, version, copy and service check | Original tree retained during binary swap |
 | Debian Zigbee2MQTT | Owner-approved source, pnpm frozen lock and native build with existing Node | Copy data and retain old installation |
 | Nginx Proxy Manager | Owner-approved source, frozen Yarn dependencies, native SQLite builds and privacy patches | Stock SQLite only. Preserve production settings and copy /data. Only approve releases compatible with existing Node, OpenResty, certificates and proxy configuration. |
 | Calibre-Web-Automated | Owner-approved Docker digest, original bind mounts, image ID, restart settings and port | Copies /srv/cwa and retains stopped original container. Requires free space for the library. Custom containers are unsupported. |
@@ -36,9 +50,9 @@ For copied deployments keep the printed private recovery directory. After a fail
 
 AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. v0.3.0 ships an empty signed catalog. Each later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
 
-The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. No migration catalog has been signed. Never approve incompatible runtime or schema changes through this format.
+The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. The v0.3.0 catalog contains no transitions. Never approve incompatible runtime or schema changes through this format.
 
-The owner must separately review the exact transition, dependency and privacy changes, native builds, test results and restore procedure. No scripts or URLs come from the manifest. Node and OpenResty runtime upgrades need separate review. Automatic framework updates remain disabled.
+For catalog entries, the owner must separately review the exact transition, dependency and privacy changes, native builds, test results and restore procedure. No scripts or URLs come from the manifest. Node and OpenResty runtime upgrades need separate review. Automatic framework updates remain disabled.
 
 ## Offline and lab gates
 

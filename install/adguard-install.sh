@@ -18,6 +18,7 @@ update_os
 _cs_source_func lib/forge.func
 
 setup_deb_based() {
+  $STD apt-get install -y gpgv || exit 115
   pxs_install_prebuild /opt/AdGuardHome || exit 115
 
   msg_info "Creating Service"
@@ -46,6 +47,7 @@ EOF
 }
 
 setup_alpine() {
+  $STD apk add --no-cache gpgv || exit 115
   pxs_install_prebuild /opt/AdGuardHome || exit 115
   msg_ok "Installed AdGuard Home"
 

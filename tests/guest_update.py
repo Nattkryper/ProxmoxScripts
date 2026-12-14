@@ -2,6 +2,8 @@
 from argparse import Namespace
 from contextlib import ExitStack
 import hashlib
+import io
+import tarfile
 import json
 from pathlib import Path
 import shutil
@@ -27,6 +29,26 @@ class BlueScreen(unittest.TestCase):
         self.run = stack.enter_context(patch.object(subprocess, "run"))
         self.gauge = stack.enter_context(patch.object(subprocess, "Popen"))
         self.addCleanup(self.ui.close)
+
+    def test_brand_and_previous_launcher(self):
+        self.assertEqual(g.BRAND, "Dystem's Proxmox Scripts")
+        self.assertEqual(self.ui.command("Test")[1:3], ["--backtitle", g.BRAND])
+        for name in ("core/core.func", "pve/vm-core.func", "ui/menu.func"):
+            source = (ROOT / "vendor/core" / name).read_text(encoding="utf8")
+            self.assertNotIn("_CS_FALLBACK_HEADER", source)
+            self.assertNotIn('--title "Community-Scripts', source)
+        old = "b09bf94c07e501a63d70f4d4f95bef1e74e6c17cc0843f86806d772cab9908f3"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            wrapper = folder / "Update"
+            wrapper.write_bytes((f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
+                                 f"echo '{old}  /usr/local/bin/.pxs-{old}.py' | sha256sum -c - >/dev/null\n"
+                                 f'exec /usr/bin/python3 -I /usr/local/bin/.pxs-{old}.py "$@"\n').encode())
+            # Model the existing relative symlink on Windows too.
+            with patch.object(Path, "is_symlink", lambda p: p.name == "update"), \
+                    patch.object(Path, "readlink", return_value=Path("Update")):
+                g.install_menu(folder)
+                self.assertNotIn(old, wrapper.read_text())
 
     def test_menu_and_cancel_all(self):
         for app in g.NAMES:
@@ -243,11 +265,107 @@ class Nine(unittest.TestCase):
         self.assertIsNone(g.catalog(self.root, "adguard", "1.0.2", None))
         self.assertEqual(self.download.call_count, 3)
 
+    def fixture(self, app, number):
+        repo, prefix = g.PUBLISHERS[app]
+        tag = prefix + number
+        name = "AdGuardHome_linux_amd64.tar.gz"
+        data = dict(tag_name=tag, draft=False, prerelease=False,
+                    html_url=f"https://github.com/{repo}/releases/tag/{tag}",
+                    assets=[dict(name=name, state="uploaded", digest="sha256:" + "a"*64,
+                                 browser_download_url=f"https://github.com/{repo}/releases/download/{tag}/{name}")])
+        image = dict(name=tag, digest="sha256:" + "b"*64)
+        def fetch(url, path, limit):
+            if "docker.com" in url:
+                self.assertEqual(url, "https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/" + tag)
+                value = image
+            else:
+                self.assertEqual(url, f"https://api.github.com/repos/{repo}/releases/latest")
+                value = data
+            path.write_text(json.dumps(value))
+        self.download.side_effect = fetch
+        return data
+
+    def test_discovery_never_authorizes_unverified_builds(self):
+        for app in (g.NPM, g.Z2M, g.CWA):
+            self.fixture(app, "4.2.3")
+            self.assertIsNone(g.publisher(self.root, app, g.BASELINE[app]))
+        self.run.assert_not_called()
+
+    def test_patch_rules(self):
+        self.mock("platform").machine.return_value = "x86_64"
+        for target in ("1.0.1", "1.0.2", "1.1.0", "2.0.0"):
+            self.fixture("adguard", target)
+            self.assertIsNone(g.publisher(self.root, "adguard", "1.0.2"))
+        data = self.fixture("adguard", "1.0.3")
+        self.assertEqual(g.publisher(self.root, "adguard", "1.0.2")["sha256"], "a"*64)
+        for key, value in (("prerelease", True), ("draft", True), ("html_url", "other"),
+                           ("assets", []), ("assets", data["assets"] * 2)):
+            with patch.dict(data, {key: value}), self.assertRaises(RuntimeError):
+                g.publisher(self.root, "adguard", "1.0.2")
+        data["assets"][0]["browser_download_url"] = "https://invalid.example"
+        self.assertRaises(RuntimeError, g.publisher, self.root, "adguard", "1.0.2")
+
+    def test_verify_before_execution(self):
+        archive = self.root / "source.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            for file in ("AdGuardHome", "AdGuardHome.sig", "README.md"):
+                item = tarfile.TarInfo("./AdGuardHome/" + file)
+                item.size = 1
+                tar.addfile(item, io.BytesIO(b"a"))
+        verify = self.mock("verify")
+        check = self.mock("current_version")
+        verify.side_effect = RuntimeError("bad signature")
+        with self.assertRaises(RuntimeError):
+            g.adguard_binary(self.root, archive, "1.0.3")
+        check.assert_not_called()
+        verify.side_effect = None
+        (self.root / "adguard-verified").rename(self.root / "bad-sig")
+        check.return_value = "1.0.2"
+        with self.assertRaises(RuntimeError):
+            g.adguard_binary(self.root, archive, "1.0.3")
+        (self.root / "adguard-verified").rename(self.root / "bad-version")
+        check.return_value = "1.0.3"
+        path = g.adguard_binary(self.root, archive, "1.0.3")
+        self.assertFalse((path / "README.md").exists())
+
+    def test_catalog_failure_never_falls_through(self):
+        self.mock("health")
+        self.mock("current_version").return_value = "2.17.1"
+        self.mock("catalog").side_effect = RuntimeError("bad catalog")
+        discover = self.mock("publisher")
+        with patch.dict(g.ROOTS, {g.NPM: self.root}), self.assertRaisesRegex(RuntimeError, "bad catalog"):
+            g.migration(g.NPM, self.opts)
+        discover.assert_not_called()
+
+    def test_vendor_patch_preview_cancel_and_install(self):
+        self.mock("health")
+        self.mock("verify")
+        self.mock("current_version").return_value = "1.0.2"
+        self.mock("catalog").return_value = None
+        self.mock("publisher").return_value = dict(to="1.0.3", arch="amd64", sha256="a"*64)
+        self.mock("adguard_binary").return_value = self.root
+        deploy = self.mock("deploy")
+        confirm = self.mock("confirm")
+        self.run.return_value = b"100"
+        with patch.dict(g.ROOTS, {"adguard": self.root}), patch.object(shutil, "which", return_value="gpgv"), \
+                patch.object(Path, "read_text", return_value=""):
+            g.migration("adguard", self.opts)
+            confirm.assert_not_called()
+            self.opts.check = False
+            confirm.return_value = False
+            g.migration("adguard", self.opts)
+            deploy.assert_not_called()
+            confirm.return_value = True
+            g.migration("adguard", self.opts)
+            deploy.assert_called_once_with("adguard", self.root, self.root, "1.0.3")
+
     def test_archive_integrity_failure(self):
         with patch.object(g, "ROOTS", {"adguard": self.root / "app"}):
             g.ROOTS["adguard"].mkdir()
             self.mock("health")
             self.mock("current_version").return_value = "1.0.2"
+            self.mock("verify")
+            self.mock("shutil").which.return_value = "/usr/bin/gpgv"
             self.mock("catalog").return_value = dict(to="1.0.3", sha256="a"*64, arch="amd64")
             self.mock("confirm").return_value = True
             deploy = self.mock("deploy")
@@ -263,6 +381,7 @@ class Nine(unittest.TestCase):
         for folder, value in ((app, "old"), (staged, "new")):
             folder.mkdir()
             (folder / "AdGuardHome").write_text(value)
+            (folder / "AdGuardHome.sig").write_text(value)
         (app / "config").write_text("original")
         self.run.side_effect = lambda *args, **kwargs: shutil.copytree(*args[-2:])
         self.mock("unit")

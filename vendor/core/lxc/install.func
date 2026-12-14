@@ -1055,7 +1055,7 @@ EOF
   fi
 
   cat >>"$PROFILE_FILE" <<EOF
-echo -e "${GATEWAY:-}${YW:-}Provided by: ${GN:-}community-scripts ORG ${YW:-}| GitHub: ${GN:-}https://github.com/community-scripts/ProxmoxVE${CL:-}"
+echo -e "${GATEWAY:-}${YW:-}Provided by: ${GN:-}Dystem's Proxmox Scripts ${YW:-}| GitHub: ${GN:-}https://github.com/Nattkryper/ProxmoxScripts${CL:-}"
 echo ""
 echo -e "${OS:-}${YW:-}OS: ${GN:-}${os_line}${CL:-}"
 echo -e "${HOSTNAME:-}${YW:-}Hostname: ${GN:-}\$(uname -n)${CL:-}"
