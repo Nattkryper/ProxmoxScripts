@@ -52,7 +52,8 @@ def inspect(files):
                 for allowed in ('https://api.github.com/repos/{repo}/releases/latest',
                                 'https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest',
                                 'https://api.github.com/repos/{PROJECT}/releases/latest',
-                                'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}'):
+                                'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}',
+                                'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}'):
                     line = line.replace(allowed, "reviewed:" + allowed.split(".com/")[-1])
             require(not DENY.search(line), f"Forbidden construct {name}:{number} {line}")
             line = original

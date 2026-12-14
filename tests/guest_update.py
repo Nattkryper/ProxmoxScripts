@@ -168,12 +168,12 @@ class Nine(unittest.TestCase):
         self.mock("apt_source")
         self.opts.check = False
         self.opts.install = True
-        preview = self.mock("package_update")
+        preview = self.mock("latest")
         install = self.mock("install_menu")
         preview.side_effect = RuntimeError("repository mismatch")
         with self.assertRaises(RuntimeError):
             g.dispatch(self.opts)
-        preview.assert_called_once_with("mqtt", True)
+        preview.assert_called_once_with(["--check"])
         install.assert_not_called()
 
     def test_linked_profiles(self):

@@ -218,7 +218,7 @@ cat >"$menu_home/update" <<EOF
 set -e
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 echo "$menu_digest  $menu_home/guest.py" | sha256sum -c - >/dev/null
-exec /usr/bin/python3 -I "$menu_home/guest.py" --haos "$VMID" "$MAC" "\$@"
+exec /usr/bin/python3 -I "$menu_home/guest.py" --latest --haos "$VMID" "$MAC" "\$@"
 EOF
 chmod 700 "$menu_home/update" || exit 115
 msg_ok "Home Assistant maintenance on this Proxmox node: $menu_home/update"

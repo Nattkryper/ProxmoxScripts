@@ -61,7 +61,7 @@ install/docker-guest.sh	firstboot) exec >>/var/log/install-docker.log 2>&1 ;;
 install/docker-guest.sh	. /etc/os-release
 install/docker-guest.sh	*) echo "Unsupported Docker package source" >&2; exit 1 ;;
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
-install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3 whiptail
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3 whiptail openssh-client
 install/docker-guest.sh	base="https://download.docker.com/linux/$ID"
 install/docker-guest.sh	curl -q --proto '=https' -fsS --retry 3 "$base/gpg" -o "$key"
 install/docker-guest.sh	install -d -m 0755 /etc/apt/keyrings
@@ -243,7 +243,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 9ba4c554d3fc1f23b22625205a22e0d4ccb6ce6f8f3da3cf10da6c372e5c1ac6
+updates/guest.py	sha256 5be71a92224069832af25665674d8c85df0111f3de79cc28af8589c719566e01
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -298,7 +298,7 @@ updates/guest.py	run("apt-get", "upgrade", "--simulate", stream=True)
 updates/guest.py	run("apt-get", "upgrade", "-y", stream=True, limit=3600)
 updates/guest.py	digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
 updates/guest.py	runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
-updates/guest.py	f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
+updates/guest.py	f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} --latest "$@"\n').encode()
 updates/guest.py	"docker": "Docker Engine", "haos": "Home Assistant OS", "jellyfin": "Jellyfin",
 updates/guest.py	APT = {
 updates/guest.py	"docker": ("docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"),
@@ -354,7 +354,13 @@ updates/guest.py	response = json.loads(run("qm", "guest", "exec", vmid, "--timeo
 updates/guest.py	NPM: Path("/app"), CWA: Path("/srv/cwa")}
 updates/guest.py	IMAGE = "docker.io/crocodilestick/calibre-web-automated@sha256:"
 updates/guest.py	BASELINE = {"adguard": "1.0.2", NPM: "2.17.1", Z2M: "2.14.4",
-updates/guest.py	download(f"https://api.github.com/repos/{PROJECT}/releases/latest", work / "release", 2**20)
+updates/guest.py	RELEASE_API = f"https://api.github.com/repos/{PROJECT}/releases/latest"
+updates/guest.py	run("curl", "-qfsS", "--proto", "=https", "--connect-timeout", "15", "--max-time", "90",
+updates/guest.py	and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
+updates/guest.py	base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}"
+updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
+updates/guest.py	html_url=f"https://github.com/{PROJECT}/releases/tag/{tag}")))
+updates/guest.py	for tool in ("curl", "ssh-keygen"):
 updates/guest.py	and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
 updates/guest.py	base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}"
 updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
@@ -1073,4 +1079,4 @@ vm/docker-vm.sh	echo -e "${TAB}${YW}⚠️  Check progress: ${BL}cat /var/log/in
 vm/haos-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 vm/haos-vm.sh	_cs_source_func pve/vm-core.func
 vm/haos-vm.sh	URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
-vm/haos-vm.sh	exec /usr/bin/python3 -I "$menu_home/guest.py" --haos "$VMID" "$MAC" "\$@"
+vm/haos-vm.sh	exec /usr/bin/python3 -I "$menu_home/guest.py" --latest --haos "$VMID" "$MAC" "\$@"

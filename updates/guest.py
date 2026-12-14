@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import secrets
 import shutil
 import stat
@@ -605,8 +606,9 @@ def install_menu(folder):
     payload = folder / (".pxs-" + sha + ".py")
     runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
               f"echo '{sha}  /usr/local/bin/{payload.name}' | sha256sum -c - >/dev/null\n"
-              f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
-    previous = {"ccc62d832c02f0bbc39ade34e2e5516db541f2073c4f559615f1a96de64e27db",
+              f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} --latest "$@"\n').encode()
+    previous = {"2c68ec5a4b550aecbbdbd3b5a1ef003a84b854ea84c83cd8023e8604e3b3fbf4",
+                "ccc62d832c02f0bbc39ade34e2e5516db541f2073c4f559615f1a96de64e27db",
                 "b1f642eca04cc1921be7ba18bcdedafba73d75f4864f2fb1e520c83ff28b9d40",
                 "214e364f1e3273b23cfc13c5da947a85adc2eb2c9be73868295bf02b559bf42f",
                 "1de2636e129b8155450edccbc14a50b71049959e4abcd3645a90f24f4d62e672"}
@@ -636,7 +638,7 @@ def install_menu(folder):
             raise
     require(upper.read_bytes() == runner and lower.resolve() == upper and payload.read_bytes() == content,
             "Menu installation incomplete")
-    done("Installed the shared update menu in /usr/local/bin")
+    done("Installed the signed-release launcher. Open a fresh shell and run update.")
 
 
 NAMES = {
@@ -855,6 +857,140 @@ def digest(value):
     return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
 
 
+RELEASE_API = f"https://api.github.com/repos/{PROJECT}/releases/latest"
+UPDATE_STATE = Path("/var/lib/pxs-update")
+UPDATE_FLOOR = ("v0.4.0", "157f7de2a70db7f555822963ef6e5856231096cfa8cf8f88c5c3127cbf8d5be8")
+
+
+def stable(tag):
+    require(isinstance(tag, str) and re.fullmatch(r"v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", tag),
+            "Invalid stable release version")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def release_file(url, dest, limit):
+    run("curl", "-qfsS", "--proto", "=https", "--connect-timeout", "15", "--max-time", "90",
+        "--retry", "2", "--max-filesize", str(limit), "-o", dest, url)
+    require(0 < dest.stat().st_size <= limit, "Invalid release download size")
+    return dest.read_bytes()
+
+
+def verified_updater(work, record, progress):
+    previous = UPDATE_FLOOR
+    if os.path.lexists(record):
+        info = record.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_size <= 128, "Unsafe update record")
+        previous = record.read_text(encoding="ascii").split()
+        require(len(previous) == 2 and digest(previous[1]) and stable(previous[0]) >= stable(UPDATE_FLOOR[0]),
+                "Invalid update record")
+    progress(10, "Looking up the latest stable release...")
+    hint = json.loads(release_file(RELEASE_API, work / "latest", 1 << 20))
+    tag = hint["tag_name"]
+    require(stable(tag) >= stable(previous[0]), "Refusing updater rollback")
+    require(hint["draft"] is False and hint["prerelease"] is False
+            and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
+            "Unexpected release channel or project")
+    base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}"
+    kit = f"{base}/release/{tag}"
+    progress(30, f"Checking {tag} release signature...")
+    raw = release_file(kit + "/manifest.json", work / "manifest.json", 1 << 20)
+    pin = hashlib.sha256(raw).hexdigest()
+    for known, value in (UPDATE_FLOOR, previous):
+        require(tag != known or pin == value, "Refusing changed release manifest")
+    sig = work / "manifest.json.sig"
+    release_file(kit + "/manifest.json.sig", sig, 16384)
+    signers = work / "allowed_signers"
+    signers.write_text(OWNER + "\n", encoding="ascii")
+    run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
+        "-n", "proxmoxscripts-release", "-s", sig, data=raw)
+    meta = json.loads(raw)
+    require(meta["project"] == PROJECT and meta["version"] == tag
+            and meta["authorization"] == "requires detached owner signature"
+            and meta["channel"] == "install-tested", "Wrong signed release scope")
+    expected = meta["sha256"]["updates/guest.py"]
+    require(digest(expected), "Missing signed guest updater digest")
+    progress(70, f"Verifying {tag} guest updater...")
+    script = work / "guest.py"
+    content = release_file(base + "/updates/guest.py", script, 2 << 20)
+    require(hashlib.sha256(content).hexdigest() == expected, "Guest updater SHA-256 mismatch")
+    if not record.exists() or tuple(previous) != (tag, pin):
+        with tempfile.TemporaryDirectory(dir=record.parent) as stage:
+            temp = Path(stage) / "highest"
+            with temp.open("xb") as f:
+                f.write(f"{tag} {pin}\n".encode("ascii"))
+                f.flush()
+                os.fsync(f.fileno())
+            temp.replace(record)
+    progress(100, f"Verified signed updater {tag}")
+    return script, tag
+
+
+def start_updater(script, tag, args):
+    # Only the verified module enters the guest maintenance path.
+    entry = runpy.run_path(str(script), init_globals={"PXS_RELEASE": tag})["main"]
+    if tag == UPDATE_FLOOR[0]:
+        # v0.4.0 predates PXS_RELEASE. Replay the authenticated selection for
+        # its catalog lookup so a new Latest cannot switch versions mid-run.
+        env = entry.__globals__
+        original = env["download"]
+        def pinned(url, dest, size, *rest, **kw):
+            if url == RELEASE_API:
+                dest.write_text(json.dumps(dict(tag_name=tag, draft=False, prerelease=False,
+                                html_url=f"https://github.com/{PROJECT}/releases/tag/{tag}")))
+                return
+            return original(url, dest, size, *rest, **kw)
+        env["download"] = pinned
+    saved = sys.argv
+    try:
+        sys.argv = [str(script), *args]
+        return entry()
+    finally:
+        sys.argv = saved
+
+
+def latest(args):
+    import fcntl
+    require(os.geteuid() == 0, "Run as root")
+    os.environ["PATH"] = ENV["PATH"]
+    parser = argparse.ArgumentParser(prog="update", allow_abbrev=False)
+    parser.add_argument("--verify", action="store_true", help="verify the signed updater and exit")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--text", action="store_true")
+    parser.add_argument("--approved", type=Path)
+    parser.add_argument("--haos", nargs=2, help=argparse.SUPPRESS)
+    options = parser.parse_args(args)
+    if options.haos:
+        require(Path("/usr/bin/pveversion").is_file(), "HAOS maintenance requires a Proxmox node")
+    else:
+        detect()
+    require(not options.verify or args == ["--verify"] or
+            (options.haos and len(args) == 4), "Run --verify by itself")
+    for tool in ("curl", "ssh-keygen"):
+        require(shutil.which(tool), "Missing dependency: " + tool)
+    UPDATE_STATE.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(UPDATE_STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        require(st.st_uid == 0 and not st.st_mode & 0o077, "Expected private root-owned update state")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with tempfile.TemporaryDirectory(dir=UPDATE_STATE) as folder:
+            ui = Screen() if not (options.verify or options.check or options.text) and use_screen(argparse.Namespace(
+                install=False, provision=False, text=False, check=False)) else None
+            if ui:
+                ui.title = "Updater verification"
+            try:
+                script, tag = verified_updater(Path(folder), UPDATE_STATE / "highest",
+                    ui.progress if ui else lambda percent, message: print(message, flush=True))
+                os.fsync(fd)
+            finally:
+                if ui:
+                    ui.close()
+            if not options.verify:
+                return start_updater(script, tag, args)
+    finally:
+        os.close(fd)
+
+
 def catalog(work, app, current, path):
     # A fresh-install signature is never authority for a migration.
     if path:
@@ -862,13 +998,15 @@ def catalog(work, app, current, path):
         sig = Path(str(path) + ".sig")
         tag = None
     else:
-        download(f"https://api.github.com/repos/{PROJECT}/releases/latest", work / "release", 2**20)
-        hint = json.loads((work / "release").read_bytes())
-        tag = hint["tag_name"]
-        require(re.fullmatch(r"v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", tag)
-                and hint["draft"] is False and hint["prerelease"] is False
-                and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
-                "Invalid updater release hint")
+        tag = globals().get("PXS_RELEASE")
+        if tag is None:
+            download(RELEASE_API, work / "release", 2**20)
+            hint = json.loads((work / "release").read_bytes())
+            tag = hint["tag_name"]
+            require(hint["draft"] is False and hint["prerelease"] is False
+                    and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
+                    "Invalid updater release hint")
+        stable(tag)
         baseline = tag == "v0.2.0"
         name = "manifest.json" if baseline else "updates.json"
         base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}"
@@ -1254,8 +1392,7 @@ def dispatch(opts):
             layout()
         if opts.install:
             # Migrating an existing guest requires a complete preview before changing its menu.
-            preview = argparse.Namespace(haos=None, install=False, check=True, approved=None)
-            dispatch(preview)
+            latest(["--check"])
         folder = Path("/usr/local/bin")
         folder.mkdir(mode=0o755, parents=True, exist_ok=True)
         require(folder.resolve() == folder and not folder.stat().st_mode & 0o022 and folder.stat().st_uid == 0,
@@ -1295,7 +1432,9 @@ def dispatch(opts):
 
 
 def main():
-    args = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["--latest"]:
+        return latest(sys.argv[2:])
+    args = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     args.add_argument("--check", action="store_true", help="check without installing an update")
     args.add_argument("--approved", type=Path, help="local owner-signed migration manifest")
     setup = args.add_mutually_exclusive_group()
@@ -1310,6 +1449,8 @@ def main():
     if opts.approved:
         opts.approved = opts.approved.resolve()
     os.chdir("/")
+    if opts.install:
+        return dispatch(opts)
     lock = open("/run/pxs-vaultwarden.lock", "a")  # Also exclude the previous standalone lab.
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     global screen

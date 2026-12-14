@@ -15,7 +15,7 @@ esac
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 update --error-on=any
-apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3 whiptail
+apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3 whiptail openssh-client
 base="https://download.docker.com/linux/$ID"
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT
