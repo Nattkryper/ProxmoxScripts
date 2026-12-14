@@ -1390,9 +1390,9 @@ EOF
   local guest_menu
   guest_menu=$(_pxs_file updates/guest.py) || exit 115
   if [[ -f /etc/alpine-release ]]; then
-    $STD apk add --no-cache python3 openssh-keygen || exit 115
+    $STD apk add --no-cache python3 openssh-keygen newt || exit 115
   else
-    $STD apt-get install -y python3 openssh-client || exit 115
+    $STD apt-get install -y python3 openssh-client whiptail || exit 115
   fi
   /usr/bin/python3 -I "$guest_menu" --provision || exit 115
 

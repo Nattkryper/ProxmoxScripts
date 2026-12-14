@@ -59,7 +59,7 @@ install/docker-guest.sh	firstboot) exec >>/var/log/install-docker.log 2>&1 ;;
 install/docker-guest.sh	. /etc/os-release
 install/docker-guest.sh	*) echo "Unsupported Docker package source" >&2; exit 1 ;;
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
-install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3 whiptail
 install/docker-guest.sh	base="https://download.docker.com/linux/$ID"
 install/docker-guest.sh	curl -q --proto '=https' -fsS --retry 3 "$base/gpg" -o "$key"
 install/docker-guest.sh	install -d -m 0755 /etc/apt/keyrings
@@ -240,7 +240,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 2d2a9a4fedc7da45cdbfbeb03f6f65ada5995861d3e7504421619182e09860df
+updates/guest.py	sha256 b09bf94c07e501a63d70f4d4f95bef1e74e6c17cc0843f86806d772cab9908f3
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -248,6 +248,7 @@ updates/guest.py	OWNER = "Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com A
 updates/guest.py	"cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz":
 updates/guest.py	"cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz":
 updates/guest.py	def run(*args, cwd="/", data=None, limit=300, stream=False):
+updates/guest.py	p = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, env=ENV, timeout=limit,
 updates/guest.py	p = subprocess.run(args, cwd=cwd, input=data, env=ENV, timeout=limit,
 updates/guest.py	run("curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
 updates/guest.py	status = run("gpgv", "--keyring", ring, "--status-fd", "1", sig, payload).decode()
@@ -258,7 +259,7 @@ updates/guest.py	require(raw.count(marker) == 1, "Expected one signed Git tag")
 updates/guest.py	run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
 updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", "Nattkryper/ProxmoxScripts",
 updates/guest.py	if member.issym() and parts[1:] == ("Dockerfile",) and dest.name == "source":
-updates/guest.py	f"Fetching Vaultwarden {tag} and checking its Git tag signature")
+updates/guest.py	f"Fetching Vaultwarden {tag} and checking its Git tag signature", 25)
 updates/guest.py	download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
 updates/guest.py	src = work / "source"
 updates/guest.py	unpack(work / "server.tar", src, "vaultwarden-" + tag if manifest else "source")
@@ -288,7 +289,9 @@ updates/guest.py	and run("systemctl", "show", "vaultwarden", "-p", "FragmentPath
 updates/guest.py	size = int(run("du", "-sb", APP).split()[0])
 updates/guest.py	run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
 updates/guest.py	run("chmod", "-R", "a+rX", new / WEB)
+updates/guest.py	p = subprocess.run(self.command(title) + list(args), env=self.env,
 updates/guest.py	run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+updates/guest.py	run("apt-get", "upgrade", "--simulate", stream=True)
 updates/guest.py	run("apt-get", "upgrade", "-y", stream=True, limit=3600)
 updates/guest.py	digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
 updates/guest.py	runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
@@ -693,8 +696,8 @@ vendor/core/lxc/install.func	cat >/etc/profile.d/00-lxc-term-size.sh <<'EOF'
 vendor/core/lxc/install.func	chmod +x /etc/profile.d/00-lxc-term-size.sh
 vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apk" ]] && ! command -v agetty &>/dev/null; then
 vendor/core/lxc/install.func	$STD apk add --no-cache --force-broken-world util-linux || true
-vendor/core/lxc/install.func	$STD apk add --no-cache python3 openssh-keygen || exit 115
-vendor/core/lxc/install.func	$STD apt-get install -y python3 openssh-client || exit 115
+vendor/core/lxc/install.func	$STD apk add --no-cache python3 openssh-keygen newt || exit 115
+vendor/core/lxc/install.func	$STD apt-get install -y python3 openssh-client whiptail || exit 115
 vendor/core/lxc/install.func	/usr/bin/python3 -I "$guest_menu" --provision || exit 115
 vendor/core/lxc/install.func	mkdir -p /root/.ssh
 vendor/core/lxc/install.func	echo "${SSH_AUTHORIZED_KEY}" >/root/.ssh/authorized_keys

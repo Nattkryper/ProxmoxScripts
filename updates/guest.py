@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import threading
 
 APP = Path("/opt/vaultwarden")
 UNIT = Path("/etc/systemd/system/vaultwarden.service")
@@ -52,6 +53,19 @@ def require(ok, message):
 
 
 def run(*args, cwd="/", data=None, limit=300, stream=False):
+    if screen and stream:
+        # Keep child output out of the terminal. Stage labels never include raw command output.
+        preview = "--simulate" in args
+        p = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, env=ENV, timeout=limit,
+                           stdout=subprocess.PIPE if preview else subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+        require(p.returncode == 0, f"{args[0]} failed (exit {p.returncode}). Review locally with --text.")
+        if preview and p.stdout:
+            plan = "".join(ch for ch in p.stdout.decode(errors="replace") if ch.isprintable() or ch == "\n")
+            require(len(plan) <= 20000, "Long package plan. Review with --text.")
+            if screen.dialog("Package preview", "--scrolltext", "--msgbox", plan, "16", "60") is None:
+                raise RuntimeError("Package preview cancelled")
+        return p.stdout
     p = subprocess.run(args, cwd=cwd, input=data, env=ENV, timeout=limit,
                        stdout=None if stream else subprocess.PIPE, stderr=None if stream else subprocess.PIPE)
     require(p.returncode == 0, f"{args[0]} failed (exit {p.returncode})")
@@ -146,14 +160,14 @@ def stage(work, local, manifest=None):
         doc = approved(work, manifest.resolve())
         tag = doc["server"]
     else:
-        step("Looking up the latest stable Vaultwarden release")
+        step("Looking up the latest stable Vaultwarden release", 18)
         download(LATEST, work / "latest", 2**20)
         info = json.loads((work / "latest").read_bytes())
         require(info["draft"] is False and info["prerelease"] is False, "Expected stable release")
         tag = info["tag_name"]
     require(version(tag) >= version(local[0]), "Refusing server downgrade")
     step(f"Checking Vaultwarden {tag} against the signed manifest" if manifest else
-         f"Fetching Vaultwarden {tag} and checking its Git tag signature")
+         f"Fetching Vaultwarden {tag} and checking its Git tag signature", 25)
     if manifest:
         download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
                  work / "server.tar", 64 << 20, doc["server_sha256"])
@@ -169,7 +183,7 @@ def stage(work, local, manifest=None):
     require(not manifest or doc["web"] == web, "Manifest pairing mismatch")
     url = WEB_URL.format(web)
     archive = work / "web.tar.gz"
-    step(f"Downloading and verifying the matching Web Vault {web}")
+    step(f"Downloading and verifying the matching Web Vault {web}", 38)
     download(url, archive, 128 << 20, doc["web_sha256"] if manifest else None)
     if not manifest:
         download(url + ".asc", work / "web.asc", 32768)
@@ -216,6 +230,7 @@ def build(work, tag):
     run("useradd", "--system", "-M", "-U", "-s", "/usr/sbin/nologin", user)
     try:
         run("chown", user, home)
+        step("Compiling Vaultwarden with locked dependencies", 62)
         run("systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
             "-p", "User=" + user, "-p", "NoNewPrivileges=yes", "-p", "ProtectSystem=strict",
             "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes", "-p", "RuntimeMaxSec=7200",
@@ -322,11 +337,11 @@ def check_copy(root):
 def activate(work, target):
     save = Path(tempfile.mkdtemp(dir=APP.parent, prefix=".pxs-vw-backup-"))
     old, new = save / "original", save / "next"
-    print("Keep this private recovery directory:", save, flush=True)
+    note(f"Keep this private recovery directory: {save}")
     shutil.copy2(UNIT, save / UNIT.name)
     try:
         service("stop")
-        step("Copying the installation and checking SQLite integrity")
+        step("Copying the installation and checking SQLite integrity", 80)
         run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
         check_copy(new)
         shutil.copyfile(work / "vaultwarden", new / BIN)
@@ -334,7 +349,7 @@ def activate(work, target):
         shutil.rmtree(new / WEB)
         shutil.copytree(work / WEB, new / WEB)
         run("chmod", "-R", "a+rX", new / WEB)
-        step("Switching versions and checking service health")
+        step("Switching versions and checking service health", 90)
         APP.rename(old)
         new.rename(APP)
         service("start")
@@ -348,9 +363,9 @@ def activate(work, target):
             old.rename(APP)
         service("start")
         healthy(45)
-        print("Original installation restarted. Check the recovery directory before retrying.")
+        note("Original installation restarted. Check the recovery directory before retrying.")
         raise
-    print("Local health check passed. Original retained at", old)
+    note(f"Local health check passed. Original retained at {old}")
 
 
 def paint(code, label):
@@ -359,20 +374,125 @@ def paint(code, label):
     return label
 
 
-def step(label):
-    print("  " + paint("1;36", "➜") + "  " + label, flush=True)
+BRAND = "Dystem's Proxmox Scripts"
+WHIPTAIL = "/usr/bin/whiptail"
+screen = None
+
+
+def use_screen(opts):
+    if (opts.install or opts.provision or opts.text or opts.check or not sys.stdin.isatty()
+            or not sys.stdout.isatty() or os.environ.get("TERM", "dumb") in ("", "dumb")
+            or not os.access(WHIPTAIL, os.X_OK)):
+        return False
+    size = os.get_terminal_size()
+    return size.columns >= 64 and size.lines >= 18
+
+
+class Screen:
+    """One terminal owner at a time. Only fixed labels and local summaries go to the gauge."""
+    def __init__(self):
+        self.gauge = None
+        self.title = "Update"
+        self.percent = 0
+        self.stop = threading.Event()
+        self.started = time.monotonic()
+        self.writer = threading.Lock()
+        self.notes = []
+        self.env = dict(os.environ, NEWT_COLORS="root=white,blue\nroottext=white,blue")
+
+    def command(self, title):
+        return [WHIPTAIL, "--backtitle", BRAND, "--title", title, "--clear"]
+
+    def close(self):
+        if self.gauge is not None:
+            self.stop.set()
+            self.timer.join()
+            proc, self.gauge = self.gauge, None
+            try:
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            proc.wait()
+
+    def dialog(self, title, *args):
+        self.close()
+        p = subprocess.run(self.command(title) + list(args), env=self.env,
+                           stderr=subprocess.PIPE, text=True)
+        if p.returncode == 1 or (p.returncode == 255 and not p.stderr):
+            return None
+        require(p.returncode == 0, "Unable to display dialog. Retry with --text.")
+        return p.stderr.rstrip("\r\n")
+
+    def draw(self):
+        with self.writer:
+            minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
+            try:
+                self.gauge.stdin.write(f"XXX\n{self.percent}\n{self.label}\n\n"
+                                       f"Elapsed {minutes:02d}:{seconds:02d}\nXXX\n")
+                self.gauge.stdin.flush()
+            except BrokenPipeError:
+                # A closed display must not abort a restore or leave a service stopped.
+                self.stop.set()
+
+    def tick(self):
+        while not self.stop.wait(1):
+            self.draw()
+
+    def progress(self, percent, label):
+        # Never treat subprocess output as whiptail's XXX control protocol.
+        with self.writer:
+            self.percent = max(self.percent, percent)
+            self.label = " ".join(label.split())[:98]
+        if self.gauge is None:
+            self.gauge = subprocess.Popen(self.command(self.title) +
+                                          ["--gauge", "Starting...", "10", "60", "0"],
+                                          env=self.env, stdin=subprocess.PIPE, text=True)
+            self.stop.clear()
+            self.timer = threading.Thread(target=self.tick, daemon=True)
+            self.timer.start()
+        self.draw()
+
+    def confirm(self, label):
+        detail = "\n".join(self.notes[-3:])
+        prompt = (detail + "\n\n" if detail else "") + label + "\n\nUse a tested backup. Services may restart."
+        return self.dialog(self.title, "--defaultno", "--yes-button", "Continue", "--no-button",
+                           "Cancel", "--scrolltext", "--yesno", prompt, "16", "60") is not None
+
+    def result(self, error=None):
+        self.close()
+        if not self.notes and not error:
+            return
+        text = "\n\n".join(self.notes)
+        if error:
+            text = error + "\n\n" + text
+        self.dialog("Update stopped" if error else self.title, "--scrolltext", "--msgbox",
+                    text, "16", "60")
+
+
+def note(message):
+    if screen:
+        screen.notes.append(str(message))
+    else:
+        print(message, flush=True)
+
+
+def step(label, percent=10):
+    if screen:
+        screen.progress(percent, label)
+    else:
+        print("  " + paint("1;36", "➜") + "  " + label, flush=True)
 
 
 def done(label):
-    print("  " + paint("1;32", "✔") + "  " + label, flush=True)
+    if screen:
+        screen.notes.append(label)
+    else:
+        print("  " + paint("1;32", "✔") + "  " + label, flush=True)
 
 
 def menu(app="vaultwarden"):
     require(sys.stdin.isatty() and sys.stdout.isatty(), "Open an interactive console or use --check")
     title = NAMES[app]
-    print(paint("1;36", "\n  ╭" + "─" * 54 + "╮\n  │  " +
-                f"{title:<28} ProxmoxScripts v0.3 lab│\n  ╰" + "─" * 54 + "╯"))
-    print(paint("1;34", f"\n  📋  {title} Update Options\n"))
     labels = ("Update " + title + (" and Web Vault" if app == "vaultwarden" else ""),
               "Check for approved updates only",
               "Update system packages and restart service",
@@ -380,6 +500,19 @@ def menu(app="vaultwarden"):
     if app == "haos":
         labels = ("Update Home Assistant OS", "Check OS and Core versions",
                   "Update Home Assistant Core", "Create a Home Assistant backup")
+    if screen:
+        screen.title = title + "  |  Update"
+        entries = [item for n, label in enumerate(labels, 1) for item in (str(n), label)]
+        result = screen.dialog(screen.title, "--ok-button", "Select", "--cancel-button", "Exit",
+                               "--menu", "Choose a maintenance action.", "14", "60", "4", *entries)
+        if result is None:
+            return "0"
+        require(result in ("1", "2", "3", "4"), "Invalid menu response")
+        step("Checking the local installation...", 5)
+        return result
+    print(paint("1;36", "\n  ╭" + "─" * 54 + "╮\n  │  " +
+                f"{title:<28} ProxmoxScripts v0.3 lab│\n  ╰" + "─" * 54 + "╯"))
+    print(paint("1;34", f"\n  📋  {title} Update Options\n"))
     for number, label in enumerate(labels, 1):
         print("    " + paint("1;36", f"{number})") + " " + label)
     print("    " + paint("1;36", "0)") + " Exit\n")
@@ -393,15 +526,18 @@ def menu(app="vaultwarden"):
 
 
 def packages():
-    print("  Use a tested backup. Package updates have no automatic rollback.")
-    if input("  Upgrade Debian packages and restart Vaultwarden? [y/N] ").strip().lower() != "y":
-        print("  Cancelled.")
+    if not confirm("Upgrade Debian packages and restart Vaultwarden? No automatic rollback."):
         return
-    step("Refreshing Debian package indexes")
+    step("Refreshing Debian package indexes", 20)
     run("apt-get", "--error-on=any", "update", stream=True, limit=900)
-    step("Upgrading Debian packages")
+    if screen:
+        step("Reviewing the package plan", 35)
+        run("apt-get", "upgrade", "--simulate", stream=True)
+        if not confirm("Proceed with the displayed Debian upgrades?"):
+            return
+    step("Upgrading Debian packages", 55)
     run("apt-get", "upgrade", "-y", stream=True, limit=3600)
-    step("Restarting Vaultwarden")
+    step("Restarting Vaultwarden", 88)
     service("restart")
     healthy(45)
     done("Debian packages updated. Vaultwarden is healthy.")
@@ -427,22 +563,28 @@ def admin_token():
     prefix = b"export " if ALPINE else b""
     original = path.read_bytes()
     require(len(re.findall(rb"(?m)^" + prefix + rb"ADMIN_TOKEN=", original)) == 1, "Expected one ADMIN_TOKEN entry")
-    print("  Saving a token restarts Vaultwarden. Leave blank to cancel.")
+    prompt = "Saving restarts Vaultwarden. Leave blank to cancel."
+    if not screen:
+        print(prompt)
+    def password(label):
+        if screen:
+            return screen.dialog("Vaultwarden", "--passwordbox", prompt + "\n\n" + label, "12", "60")
+        return getpass.getpass(label)
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        token = getpass.getpass("  New admin token (at least 24 characters) > ")
+        token = password("  New admin token (at least 24 characters) > ")
         if not token:
-            print("  Cancelled.")
+            note("Cancelled.")
             return
         require(len(token) >= 24, "Token too short")
-        require(token == getpass.getpass("  Repeat admin token > "), "Tokens did not match")
+        require(token == password("  Repeat admin token > "), "Tokens did not match")
     digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
                  "-e", data=token.encode()).strip()
     del token
     require(digest.startswith(b"$argon2id$") and b"\n" not in digest, "Invalid token hash")
     changed = re.sub(rb"(?m)^" + prefix + rb"ADMIN_TOKEN=.*$", lambda _: prefix + b"ADMIN_TOKEN='" + digest + b"'", original)
     require(path.read_bytes() == original, "Settings changed. Retry.")
-    step("Saving the token hash and restarting Vaultwarden")
+    step("Saving the token hash and restarting Vaultwarden", 60)
     replace_env(path, changed)
     try:
         service("restart")
@@ -464,7 +606,8 @@ def install_menu(folder):
     runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
               f"echo '{sha}  /usr/local/bin/{payload.name}' | sha256sum -c - >/dev/null\n"
               f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
-    previous = {"214e364f1e3273b23cfc13c5da947a85adc2eb2c9be73868295bf02b559bf42f",
+    previous = {"b1f642eca04cc1921be7ba18bcdedafba73d75f4864f2fb1e520c83ff28b9d40",
+                "214e364f1e3273b23cfc13c5da947a85adc2eb2c9be73868295bf02b559bf42f",
                 "1de2636e129b8155450edccbc14a50b71049959e4abcd3645a90f24f4d62e672"}
     require(not upper.is_symlink() and (not upper.exists() or (upper.is_file() and
             (upper.read_bytes() == runner or hashlib.sha256(upper.read_bytes()).hexdigest() in previous))),
@@ -582,6 +725,11 @@ def health(app):
 
 def confirm(label):
     require(sys.stdin.isatty(), "Interactive confirmation required")
+    if screen:
+        if screen.confirm(label):
+            return True
+        note("Cancelled.")
+        return False
     print("  Use an isolated clone with a tested backup. Services may restart.")
     if input("  " + label + " [y/N] ").strip().lower() == "y":
         return True
@@ -612,13 +760,14 @@ def apt_source(app):
 def package_update(app, check=False, system=False):
     if system and not confirm("Upgrade system packages, including packaged applications?"):
         return
-    step("Refreshing signed package indexes")
+    step("Refreshing signed package indexes", 15)
     if ALPINE:
         run("apk", "update", stream=True)
         names = () if system else APK[app]
         for name in names:
             run("apk", "info", "-e", name)
         command = ["apk", "upgrade", *names]
+        step("Checking the package plan", 40)
         run(*command, "--simulate", stream=True)
     else:
         uri = apt_source(app) if app in APT else None
@@ -635,7 +784,7 @@ def package_update(app, check=False, system=False):
                         "Missing package candidate: " + name)
                 target = candidate[1]
                 current = run("dpkg-query", "-W", "-f=${Version}", name).decode()
-                print(f"  {name}   {current} → {target}")
+                note(f"  {name}   {current} → {target}")
                 if current != target:
                     run("dpkg", "--compare-versions", target, "gt", current)
                     block = re.search(r"(?m)^ *(?:\*\*\* )?" + re.escape(target)
@@ -647,10 +796,15 @@ def package_update(app, check=False, system=False):
             if len(command) == 4:
                 done("All application packages are current in the configured repository.")
                 return
+        step("Checking the package plan", 40)
         run(*command, "--simulate", stream=True)
-    if check or (not system and not confirm("Install these package updates without automatic rollback?")):
+    if check or ((screen or not system) and not confirm("Install these package updates without automatic rollback?")):
         return
+    step("Installing the reviewed package updates", 58)
+    if screen and not ALPINE:
+        command.append("--yes")
     run(*command, stream=True, limit=3600)
+    step("Checking the updated service", 90)
     if app != CWA:
         unit(app, "restart")
     health(app)
@@ -675,14 +829,16 @@ def haos(vmid, mac, check):
     if choice == "0":
         return
     for section in ("os", "core"):
+        step(f"Checking Home Assistant {section} on VM {vmid}", 15 if section == "os" else 35)
         info = ha(section, "info")
         versions = dict(re.findall(r'(?m)^(version|version_latest): "?([0-9.]+)"?\s*$', info))
         require("version" in versions, "Cannot verify Home Assistant version via guest agent")
-        print(f"  VM {vmid}  {section}  {versions['version']}  latest {versions.get('version_latest', 'unknown')}")
+        note(f"  VM {vmid}  {section}  {versions['version']}  latest {versions.get('version_latest', 'unknown')}")
     if choice == "2":
         return
     part = {"1": "os", "3": "core", "4": "backups"}[choice]
     if confirm(f"Run native Home Assistant {part} operation on VM {vmid}?"):
+        step(f"Waiting for the native Home Assistant {part} operation", 60)
         ha(part, "new" if part == "backups" else "update")
         done("Native command returned successfully. Verify completion in Home Assistant after restart.")
 
@@ -730,7 +886,7 @@ def catalog(work, app, current, path):
                 "4856aef992ad29341f54fe36ab3faac47669a699f5e2929ff2995f976cba983e",
                 "Unexpected installation manifest")
         done("Verified the v0.2.0 installation record. No migration was authorized.")
-        print("  Installation baseline:", BASELINE[app], "  Upstream freshness unknown.")
+        note(f"Installation baseline: {BASELINE[app]}. Upstream freshness unknown.")
         return None
     doc = json.loads(raw)
     require(isinstance(doc, dict) and isinstance(doc.get("transitions"), list)
@@ -875,8 +1031,9 @@ def deploy(app, root, candidate, target):
     save = Path(tempfile.mkdtemp(prefix=".pxs-save-", dir=root.parent))
     old = save / "original"
     held = CWA + "-" + save.name.lstrip(".")
-    print("  Retain private recovery directory", save, flush=True)
+    note(f"Retain private recovery directory: {save}")
     try:
+        step("Stopping the service and saving the original installation", 75)
         if app == CWA:
             run("docker", "stop", CWA)
         else:
@@ -899,6 +1056,7 @@ def deploy(app, root, candidate, target):
             candidate = save / "next"
         if app == Z2M:
             run("cp", "-a", "--reflink=auto", root / "data", candidate / "data", limit=1800)
+        step("Activating the verified files", 85)
         root.rename(old)
         candidate.rename(root)
         if app == CWA:
@@ -908,6 +1066,7 @@ def deploy(app, root, candidate, target):
                 "-v", "/srv/cwa/library:/calibre-library", "-p", "8083:8083", IMAGE + target)
         else:
             unit(app, "start")
+        step("Checking service health and the installed version", 95)
         health(app)
         require(current_version(app, root) == target, "Unexpected version after restart")
     except BaseException:
@@ -943,7 +1102,7 @@ def migration(app, opts):
     health(app)
     current = current_version(app, root)
     done(f"Installed    {NAMES[app]}  ·  {current}")
-    step("Checking for a YubiKey-approved upgrade")
+    step("Checking for a YubiKey-approved upgrade", 25)
     with tempfile.TemporaryDirectory(dir=root.parent, prefix=".pxs-stage-") as tmp:
         work = Path(tmp)
         row = catalog(work, app, current, opts.approved)
@@ -965,6 +1124,7 @@ def migration(app, opts):
             require(config["database"]["knex"]["connection"]["filename"] == "/data/database.sqlite"
                     and Path("/data/database.sqlite").is_file() and not Path("/data/database.sqlite").is_symlink(),
                     "Expected local SQLite")
+        step("Downloading and checking the approved application", 40)
         candidate = work / "source"
         if app == CWA:
             run("docker", "pull", IMAGE + target, stream=True, limit=1800)
@@ -977,6 +1137,7 @@ def migration(app, opts):
             download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
             unpack(work / "source.tar.gz", candidate)
             if app != "adguard":
+                step("Building with the locked dependencies", 55)
                 candidate = node_build(work, app, candidate, target)
         require(current_version(app, root) == current, "Installation changed during staging")
         size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
@@ -1005,6 +1166,8 @@ def dispatch(opts):
                 "Unsafe /usr/local/bin permissions")
         install_menu(folder)
         return
+    if screen:
+        screen.title = NAMES[app] + "  |  Update"
     if opts.approved:
         require(not ALPINE or app == "adguard", "APK does not accept manifests")
         require(app not in APT, "APT does not accept manifests")
@@ -1023,6 +1186,7 @@ def dispatch(opts):
                 return package_update(app, system=True)
             if app == "vaultwarden":
                 return admin_token()
+            step("Checking local service health", 50)
             health(app)
             done("Local service check passed.")
             return
@@ -1042,6 +1206,7 @@ def main():
     setup.add_argument("--install", action="store_true", help="check an existing guest and install the menu")
     setup.add_argument("--provision", action="store_true", help=argparse.SUPPRESS)
     args.add_argument("--haos", nargs=2, metavar=("VMID", "MAC"), help="dedicated Proxmox HAOS guest")
+    args.add_argument("--text", action="store_true", help="use text menus and native command output")
     opts = args.parse_args()
     import fcntl
     require(os.geteuid() == 0, "Run as root")
@@ -1051,14 +1216,29 @@ def main():
     os.chdir("/")
     lock = open("/run/pxs-vaultwarden.lock", "a")  # Also exclude the previous standalone lab.
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    dispatch(opts)
+    global screen
+    if not use_screen(opts):
+        return dispatch(opts)
+    screen = Screen()
+    try:
+        dispatch(opts)
+        if screen.notes and screen.notes[-1] != "Cancelled.":
+            screen.progress(100, "Finished. Review the results.")
+        screen.result()
+    except (Exception, KeyboardInterrupt) as error:
+        message = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+        screen.result(message)
+        raise
+    finally:
+        screen.close()
+        screen = None
 
 
 def execute(opts, staging):
     for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
         require(shutil.which(cmd, path=ENV["PATH"]), "Missing dependency: " + cmd)
     require(shutil.disk_usage(staging).free > 1 << 30, "Need 1 GiB free for staging")
-    step("Checking service configuration and local health")
+    step("Checking service configuration and local health", 10)
     layout()
     healthy()
     local = installed()
@@ -1073,14 +1253,21 @@ def execute(opts, staging):
             done("Upgrade available. Check only. No changes.")
             return
         require(sys.stdin.isatty(), "Interactive confirmation required")
-        print("Lab update with downtime. Use an isolated clone with a tested backup and no clients.")
-        if input("Type the target server version to proceed: ") != target[0]:
-            print("Cancelled.")
+        warning = "Lab update with downtime. Use an isolated clone with a tested backup and no clients."
+        if screen:
+            reply = screen.dialog("Confirm Vaultwarden update", "--inputbox",
+                                  f"{warning}\n\n{local[0]} → {target[0]}   Web Vault {target[1]}\n"
+                                  "Type the target server version to proceed.", "14", "60")
+        else:
+            print(warning)
+            reply = input("Type the target server version to proceed: ")
+        if reply != target[0]:
+            note("Cancelled.")
             return
         space()
         if local[0] != target[0]:
             require(shutil.disk_usage(APP).free > 6 << 30, "Need 6 GiB free for build")
-            step("Verifying the Rust toolchain and compiling Vaultwarden")
+            step("Verifying the Rust toolchain and compiling Vaultwarden", 50)
             build(work, target[0])
         else:
             shutil.copyfile(APP / BIN, work / "vaultwarden")
@@ -1088,7 +1275,7 @@ def execute(opts, staging):
         healthy()
         require(installed() == local, "Installation changed during staging")
         space()
-        step("Stopping Vaultwarden for the local backup")
+        step("Stopping Vaultwarden for the local backup", 74)
         activate(work, target)
 
 

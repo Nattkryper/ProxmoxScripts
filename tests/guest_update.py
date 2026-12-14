@@ -16,6 +16,88 @@ sys.path.insert(0, str(ROOT / "updates"))
 import guest as g
 
 
+class BlueScreen(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.ui = g.Screen()
+        stack.enter_context(patch.object(g, "screen", self.ui))
+        stack.enter_context(patch.object(sys.stdin, "isatty", return_value=True))
+        stack.enter_context(patch.object(sys.stdout, "isatty", return_value=True))
+        self.run = stack.enter_context(patch.object(subprocess, "run"))
+        self.gauge = stack.enter_context(patch.object(subprocess, "Popen"))
+        self.addCleanup(self.ui.close)
+
+    def test_menu_and_cancel_all(self):
+        for app in g.NAMES:
+            self.run.return_value = subprocess.CompletedProcess([], 1, stderr="")
+            self.assertEqual(g.menu(app), "0")
+            args = self.run.call_args.args[0]
+            self.assertIn(g.BRAND, args)
+            self.assertIn("--menu", args)
+            self.assertIn(g.NAMES[app], " ".join(args))
+            self.assertIn("root=white,blue", self.run.call_args.kwargs["env"]["NEWT_COLORS"])
+        self.gauge.assert_not_called()
+        self.run.return_value = subprocess.CompletedProcess([], 0, stderr="77")
+        self.assertRaises(RuntimeError, g.menu, "mqtt")
+
+    def test_gauge_and_result(self):
+        self.run.return_value = subprocess.CompletedProcess([], 0, stderr="2")
+        self.assertEqual(g.menu("adguard"), "2")
+        g.step("Checking the signed catalog", 25)
+        g.step("Verifying the archive", 45)
+        g.done("Verified")
+        g.step("Finished", 100)
+        self.ui.result()
+        self.assertFalse(self.ui.timer.is_alive())
+        calls = self.gauge.return_value.stdin.write.call_args_list
+        self.assertIn("XXX\n5\n", calls[0].args[0])
+        self.assertIn("XXX\n100\nFinished\n\nElapsed", calls[-1].args[0])
+        self.assertIn("--msgbox", self.run.call_args.args[0])
+        self.assertIn("Verified", self.run.call_args.args[0])
+
+    def test_package_cancel_before_install(self):
+        with patch.object(g, "ALPINE", False):
+            self.run.side_effect = [subprocess.CompletedProcess([], 0, stderr=""),
+                                    subprocess.CompletedProcess([], 0),
+                                    subprocess.CompletedProcess([], 0, stdout=b"plan"),
+                                    subprocess.CompletedProcess([], 0, stderr=""),
+                                    subprocess.CompletedProcess([], 1, stderr="")]
+            g.package_update("adguard", system=True)
+            self.assertIn("--defaultno", self.run.call_args.args[0])
+            self.assertEqual(self.ui.notes[-1], "Cancelled.")
+            self.assertFalse(any("--yes" in call.args[0] for call in self.run.call_args_list))
+
+    def test_package_failure_cannot_report_success(self):
+        self.run.return_value = subprocess.CompletedProcess([], 1)
+        with self.assertRaises(RuntimeError):
+            g.run("apt-get", "update", stream=True)
+        self.assertFalse(self.ui.notes)
+        self.assertIs(self.run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_token_not_in_arguments_or_results(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(g, "APP", Path(folder)), \
+                patch.object(g, "ALPINE", False), patch.object(g, "replace_env") as replace:
+            (Path(folder) / ".env").write_text("ADMIN_TOKEN=''\n")
+            self.run.side_effect = [subprocess.CompletedProcess([], 0, stderr="a" * 28),
+                                    subprocess.CompletedProcess([], 1, stderr="")]
+            with self.assertRaises(RuntimeError):
+                g.admin_token()
+            replace.assert_not_called()
+            self.assertNotIn("a" * 28, str(self.run.call_args_list) + str(self.ui.notes))
+            self.assertIn("--passwordbox", self.run.call_args.args[0])
+
+    def test_plain_modes(self):
+        opts = Namespace(install=False, provision=False, text=False, check=False)
+        with patch.dict(g.os.environ, TERM="xterm"), patch.object(g.os, "access", return_value=True), \
+                patch.object(g.os, "get_terminal_size", return_value=g.os.terminal_size((80, 24))):
+            self.assertTrue(g.use_screen(opts))
+            for mode in ("check", "provision", "install", "text"):
+                setattr(opts, mode, True)
+                self.assertFalse(g.use_screen(opts))
+                setattr(opts, mode, False)
+
+
 class Nine(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()

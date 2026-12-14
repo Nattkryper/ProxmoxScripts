@@ -1,5 +1,6 @@
 """Offline release discovery, authentication and rollback tests. No guest execution."""
 import hashlib
+import shutil
 import json
 import os
 import sys
@@ -178,21 +179,58 @@ class Menu(unittest.TestCase):
             self.assertEqual("future-app", result)
             self.assertTrue(any("Host tool" in item for item in call.args[0]))
 
-    def test_dispatch_does_not_answer_confirmation(self):
+    def test_blue_confirmation(self):
+        with patch.object(subprocess, "run") as run:
+            for rc in (1, 255, 0):
+                run.return_value = subprocess.CompletedProcess([], rc, stderr=b"")
+                self.assertEqual(module["confirm"]("adguard", "v0.2.0"), rc == 0)
+                args = run.call_args.args[0]
+                self.assertIn("--defaultno", args)
+                self.assertIn("--yesno", args)
+                self.assertIn("AdGuard Home", " ".join(args))
+                self.assertNotIn("input", run.call_args.kwargs)
+
+    def test_dispatch_and_back(self):
         with patch.object(os, "get_terminal_size", return_value=self.size), \
+                patch.object(os, "geteuid", create=True, return_value=0), \
+                patch.object(sys.stdin, "isatty", return_value=True), \
                 patch.object(subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 1, stderr="")
             module["launch"](self.kit, "menu", True, self.command)
             run.assert_called_once()
-            run.return_value = subprocess.CompletedProcess([], 0, stderr="3")
-            module["launch"](self.kit, "menu", True, self.command)
-            run.assert_called_with(self.command + ["haos"], check=True)
+            with patch.dict(module, start_verified=unreachable):
+                run.side_effect = [subprocess.CompletedProcess([], 0, stderr="1"),
+                                   subprocess.CompletedProcess([], 1, stderr=b""),
+                                   subprocess.CompletedProcess([], 1, stderr="")]
+                module["launch"](self.kit, "menu", True, self.command)
+            run.side_effect = None
             for mode in ("list", "menu", "docker"):
                 module["launch"](self.kit, mode, False, self.command)
                 run.assert_called_with(self.command + [mode], check=True)
             run.reset_mock()
             module["launch"](self.kit, "verify", False, self.command)
             run.assert_not_called()
+
+    def test_confirmed_kit_and_tampering(self):
+        _temporary = tempfile.TemporaryDirectory
+        with tempfile.TemporaryDirectory() as folder, patch.object(subprocess, "run") as run, \
+                patch.object(subprocess, "Popen") as popen, patch.object(tempfile, "TemporaryDirectory",
+                side_effect=lambda **kw: _temporary(dir=folder)):
+            popen.return_value.__enter__.return_value.wait.return_value = 0
+            work = Path(folder)
+            for name in ("manifest.json", "bundle.tar"):
+                shutil.copyfile(self.kit / name, work / name)
+            verifier = work / "verify_release.py"
+            shutil.copyfile(ROOT / "tools/verify_release.py", verifier)
+            start = module["start_verified"]
+            start(work, self.command, "adguard")
+            self.assertEqual([c.args[0][-1] for c in run.call_args_list], ["verify", "verify", "adguard"])
+            self.assertRaises(ValueError, start, work, self.command, "nic-offloading-fix")
+            (work / "bundle.tar").write_bytes(b"damaged")
+            self.assertRaises(ValueError, start, work, self.command, "docker")
+            verifier.write_text("raise AssertionError")
+            self.assertRaises(ValueError, start, work, self.command, "docker")
+            self.assertFalse(any(c.args[0][-1] == "docker" for c in run.call_args_list))
 
     def test_terminal_fallback(self):
         with patch.object(sys.stdin, "isatty", return_value=True), \

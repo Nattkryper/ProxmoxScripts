@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -44,7 +45,7 @@ def colors():
 
 
 def graphical(mode):
-    if (mode != "menu" or not sys.stdin.isatty() or not sys.stdout.isatty()
+    if (mode in ("verify", "list") or not sys.stdin.isatty() or not sys.stdout.isatty()
             or os.environ.get("TERM", "dumb") in ("", "dumb")
             or not os.access("/usr/bin/whiptail", os.X_OK)):
         return False
@@ -53,11 +54,11 @@ def graphical(mode):
 
 
 @contextmanager
-def loading(enabled):
+def loading(enabled, title="Release verification", message="Looking up the latest release..."):
     if not enabled:
         yield None
         return
-    cmd = dialog("Release verification") + ["--gauge", "Looking up the latest release...", "8", "60", "0"]
+    cmd = dialog(title) + ["--gauge", message, "8", "60", "0"]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True, env=colors()) as gauge:
         def progress(percent, message):
             gauge.stdin.write(f"XXX\n{percent}\n{message}\nXXX\n")
@@ -69,12 +70,16 @@ def loading(enabled):
         require(gauge.wait() == 0, "Verification screen closed")
 
 
+def signed_manifest(work, digest):
+    raw = (work / "manifest.json").read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, "Manifest changed after verification")
+    return json.loads(raw)
+
+
 def choose(work, command, size):
     # Only display entries authenticated by prepare() and the pinned verifier.
     tag, digest = command[-2:]
-    raw = (work / "manifest.json").read_bytes()
-    require(hashlib.sha256(raw).hexdigest() == digest, "Manifest changed after verification")
-    apps = json.loads(raw)["apps"]
+    apps = signed_manifest(work, digest)["apps"]
     require(isinstance(apps, list) and apps and all(isinstance(app, str) and
             re.fullmatch("[a-z][a-z0-9-]*", app) for app in apps) and len(set(apps)) == len(apps),
             "Invalid signed menu")
@@ -187,7 +192,8 @@ def prepare(work, state, mode="verify", progress=None):
         print(f"ProxmoxScripts {tag} | Signed fresh installs", flush=True)
     # Only advance after signature, archive, full inventory and local pilot checks.
     subprocess.run(command + ["verify"], check=True,
-                   stdout=None if mode == "verify" else subprocess.DEVNULL)
+                   stdout=None if mode == "verify" else subprocess.DEVNULL,
+                   stderr=subprocess.PIPE if progress else None)
     if not record.exists() or tuple(previous) != (tag, digest):
         with tempfile.NamedTemporaryFile(dir=state, delete=False) as pending:
             pending.write(f"{tag} {digest}\n".encode("ascii"))
@@ -199,12 +205,67 @@ def prepare(work, state, mode="verify", progress=None):
     return command
 
 
+def confirm(mode, tag):
+    name, kind = LABELS.get(mode, (mode, ""))
+    purpose = "Open" if kind == "Host tool" else "Start"
+    title = f"{name}  |  {kind}" if kind else name
+    message = (f"Release {tag}\n\nOwner signature and SHA-256 checks passed.\n\n"
+               f"{purpose} {name} on this Proxmox node?")
+    result = subprocess.run(dialog(title) + [
+        "--defaultno", "--yes-button", purpose, "--no-button", "Back",
+        "--yesno", message, "13", "60"], env=colors(), stderr=subprocess.PIPE)
+    if result.returncode == 1 or (result.returncode == 255 and not result.stderr):
+        return False
+    require(result.returncode == 0, "Confirmation dialog failed")
+    return True
+
+
+def start_verified(work, command, mode):
+    # The signed CLI owns a text prompt. Use its pinned inventory reader for
+    # graphical launches, with a fresh verification after the operator confirms.
+    tag, digest = command[-2:]
+    verifier = work / "verify_release.py"
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        root = Path(folder)
+        with loading(True, "Preparing installer", "Rechecking the signed release...") as progress:
+            require(not verifier.is_symlink() and hashlib.sha256(verifier.read_bytes()).hexdigest() == VERIFIER,
+                    "Modified verifier")
+            subprocess.run(command + ["verify"], check=True, capture_output=True)
+            progress(55, "Checking bundle integrity and the selected entry...")
+            meta = signed_manifest(work, digest)
+            archive = (work / "bundle.tar").read_bytes()
+            require(meta["version"] == tag and hashlib.sha256(archive).hexdigest() == meta["bundle_sha256"],
+                    "Release changed after verification")
+            unpack = runpy.run_path(str(verifier))["unpack"]
+            identity = meta["candidate_id"]
+            apps = unpack(archive, identity, root)
+            require(apps == meta["apps"] and mode in apps, "Unknown release entry")
+            progress(85, "Validating installer files...")
+            pilot = ["/bin/bash", "-p", "pilot.sh", identity]
+            subprocess.run(pilot + ["verify"], cwd=root, capture_output=True, check=True)
+            progress(100, "Ready")
+        previous = os.umask(0o022)
+        try:
+            subprocess.run(pilot + [mode], cwd=root, check=True)
+        finally:
+            os.umask(previous)
+
+
 def launch(work, mode, graphical_menu, command):
-    if graphical_menu:
-        mode = choose(work, command, os.get_terminal_size())
-    if mode and mode != "verify":
-        # The signed verifier still checks membership and asks for explicit confirmation.
-        subprocess.run(command + [mode], check=True)
+    if not graphical_menu:
+        if mode != "verify":
+            subprocess.run(command + [mode], check=True)
+        return
+    require(os.geteuid() == 0 and sys.stdin.isatty(), "Interactive root terminal required")
+    while True:
+        selected = choose(work, command, os.get_terminal_size()) if mode == "menu" else mode
+        if not selected:
+            return
+        require(selected in signed_manifest(work, command[-1])["apps"], "Unknown release entry")
+        if confirm(selected, command[-2]):
+            return start_verified(work, command, selected)
+        if mode != "menu":
+            return
 
 
 def main():
