@@ -4,16 +4,16 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 (( EUID == 0 )) || { echo 'Run as root.' >&2; exit 77; }
-base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/7832a4eabfa7a64fe8c8ef6c56dba59e00201711
+base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/974e85208ad97dd3a562985a60cab3c7f0668382
 if command -v pveversion >/dev/null && command -v qm >/dev/null; then
   file=pxs1
-  sha=f4be410cd4c7c141b5f6198dc074ed8b5b97f2aaaa5716b33db9f134c4fdd372
+  sha=e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b
   cd /usr/local/bin
   if [[ -e pxs1 || -L pxs1 ]]; then
     [[ -f pxs1 && ! -L pxs1 ]] || exit 1
     read -r current _ < <(sha256sum pxs1)
     case "$current" in
-      "$sha"|1eb8cbc0f5eb384a53a57b2c05c08cda42af1216a040ebe044aac367b06628d2|92beb43d3aa9c48a82657df2b7b659c93af596d14101ac521d957e39bf8b2974) ;;
+      "$sha"|f4be410cd4c7c141b5f6198dc074ed8b5b97f2aaaa5716b33db9f134c4fdd372|1eb8cbc0f5eb384a53a57b2c05c08cda42af1216a040ebe044aac367b06628d2|92beb43d3aa9c48a82657df2b7b659c93af596d14101ac521d957e39bf8b2974) ;;
       *) echo "Unknown pxs1 file. No changes." >&2; exit 1 ;;
     esac
   fi
