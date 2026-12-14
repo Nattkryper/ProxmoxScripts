@@ -219,6 +219,7 @@ policy/artifacts.lock	zigbee2mqtt	1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51
 policy/artifacts.lock	zigbee2mqtt	e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
 tools/pve/nic-offloading-fix.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 tools/pve/nic-offloading-fix.sh	exec /usr/bin/python3 -I "$helper" --check
+tools/pve/nic-offloading-fix.sh	if ! preview=$(/usr/bin/python3 -I "$helper" --check 2>&1); then
 tools/pve/nic-offloading-fix.sh	rows=$(/usr/bin/python3 -I "$helper" --list) || exit 1
 tools/pve/nic-offloading-fix.sh	/usr/bin/python3 -I "$helper" --select "$iface" "$driver" "$pci" "$mac" || exit 1
 tools/pve/nic-offloading-fix.sh	/usr/bin/python3 -I "$helper" --check

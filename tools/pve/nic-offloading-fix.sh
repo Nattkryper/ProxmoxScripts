@@ -31,7 +31,18 @@ if [[ ${1:-} == --check ]]; then
 fi
 [[ -t 0 && -t 1 ]] || exit 1
 command -v whiptail >/dev/null || { echo "Install whiptail to use this menu." >&2; exit 1; }
-header_info
+export NEWT_COLORS=$'root=white,blue\nroottext=white,blue'
+title="Intel e1000e NIC Offloading Fix"
+brand="Dystem's Proxmox Scripts"
+if ! preview=$(/usr/bin/python3 -I "$helper" --check 2>&1); then
+  whiptail --backtitle "$brand" --title "$title" --scrolltext --msgbox "Preview failed: $preview" 17 60
+  exit 1
+fi
+whiptail --backtitle "$brand" --title "$title" --scrolltext --msgbox "Read-only preview\n\n$preview" 17 60 || exit 0
+if ! columns=$(tput cols) || (( columns < 80 )); then
+  whiptail --backtitle "$brand" --title "$title" --msgbox "Widen to 80 columns for trials or restore." 8 60
+  exit 0
+fi
 rows=$(/usr/bin/python3 -I "$helper" --list) || exit 1
 INTERFACES_CHECKLIST=()
 declare -A identities=()
@@ -41,7 +52,7 @@ while read -r interface driver pci mac; do
   INTERFACES_CHECKLIST+=("$interface" "Intel $driver NIC ($mac)" "OFF")
 done <<<"$rows"
 
-SELECTED_INTERFACES=$(whiptail --backtitle "Intel e1000e/e1000 NIC Offloading Disabler" --title "Network Interfaces" \
+SELECTED_INTERFACES=$(whiptail --backtitle "$brand" --title "Network Interfaces" \
   --separate-output --checklist "Select NICs to test or restore. Each requires confirmation.\n(Space to toggle, Enter to confirm):" 15 80 6 \
   "${INTERFACES_CHECKLIST[@]}" 3>&1 1>&2 2>&3) || exit 0
 [[ -n $SELECTED_INTERFACES ]] || exit 0
