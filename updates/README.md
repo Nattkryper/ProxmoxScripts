@@ -1,3 +1,15 @@
+# Permanent guest launcher · test branch
+
+Use the [one-time test setup](../README.md#test-branch--permanent-guest-launcher) for a stock LXC or Docker VM. A fresh shell resolves both spellings to the same local launcher. The installer accepts recognized v0.3.0 and v0.4.0 wrappers and refuses unknown overrides. Restore the pre-test guest snapshot to undo setup. The older fixed installer refuses the new wrapper. This branch also provisions the launcher on new guests. HAOS keeps its VM-specific host command and identity checks. Existing HAOS wrappers are unchanged.
+
+The local launcher stays checksum-pinned. On each invocation it reads GitHub Latest, rejects drafts and prereleases and downloads the manifest and detached signature from the exact tag. It verifies the embedded owner key, project, version, release scope and SHA-256 of `updates/guest.py` before loading that single file in isolated Python. No URL from metadata or unverified cache is executed. GitHub sees normal request metadata. The launcher sends no guest identity or versions. No timers are installed.
+
+The minimum release is v0.4.0 with its exact signed manifest. Preserve the private root-owned `/var/lib/pxs-update/highest` record. Older releases and replacements of a known version are rejected. Restoring a snapshot may restore older state. Discovery can be stale. Network outages, API limits or verification failures stop the command, including local maintenance. Run `update --verify` to verify and record the updater without starting it. Use `update --check` for the app check. The menu and app approval policies belong to the authenticated updater.
+
+Keep the signed manifest path and hash field, signer, SSH namespace, Python entry point `main()`, flags and release channel compatible. The launched module receives `PXS_RELEASE` in its globals so catalog checks cannot drift to another version. For v0.4.0 the launcher replays the selected release metadata only for the old catalog discovery call. Catalog signatures are still mandatory. New signing keys, incompatible interfaces or changes to the launcher itself require separate setup. Publish fixes under higher signed versions.
+
+Run `python tests/guest_launcher.py` for offline checks. The test branch has no signed release. Live metadata, signature and updater hash were checked off-host against v0.4.0. Guest installation and promotion across real releases still need isolated testing.
+
 # Shared update menu · v0.4.0
 
 Use [v0.4.0 setup](../README.md#graphical-setup) to upgrade an existing guest menu. The temporary test command did not replace the installed updater. Use a backed-up isolated clone and choose option 2 first. A check performs network lookups, verifies signatures and can download a candidate. A check never requests deployment. A failed catalog signature, malformed response or unavailable service stops the operation. Local `--approved` never enables alternate discovery.

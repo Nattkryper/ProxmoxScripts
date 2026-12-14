@@ -2,6 +2,23 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
+## Test branch · permanent guest launcher
+
+Run once as root inside a backed-up ProxmoxScripts test LXC or Docker VM. This checksum-pinned launcher is experimental. Setup offers missing prerequisites and runs the latest signed updater in check mode before installing. Package checks can refresh indexes. Do not use inside Home Assistant OS.
+
+```bash
+(
+  set -e
+  f=$(mktemp)
+  trap 'rm -f "$f"' EXIT
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/22fcd5673577f6ebccf62c6417f4f954157c5a4e/tools/setup-graphical.sh -o "$f"
+  echo "dde1451fb6af70407a5cb208f49be0be603a9ede5048a71e794b7f393fd48754  $f" | sha256sum -c -
+  /bin/bash -p "$f"
+)
+```
+
+Open a new root shell. Run `update --verify` for verification alone, then `update` for the graphical menu. Choose option 2 for an application check. Each invocation needs network access. A newer compatible signed release supplies the next updater automatically. No applications update unattended. See [trust, recovery and compatibility](updates/README.md). The production setup below installs the previous fixed updater.
+
 ## v0.4.0 · Graphical installs and maintenance
 
 Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. Choose one of nine installers or **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
