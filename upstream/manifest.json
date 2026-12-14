@@ -109,5 +109,16 @@
     "inventory": "upstream/four-lxcs.json",
     "pristine_commit": "1cb9d74b4b719b960057976f737ff5c322746ff0",
     "selection": "Three upstream LXC installers, host entries and headers. Calibre-Web-Automated is a downstream integration."
+  },
+  "ip_tag": {
+    "repository": "https://github.com/community-scripts/ProxmoxVE",
+    "commit": "dc9a23b1d2b38b7b5f9f7360df9c72a2faac9f2d",
+    "tree": "eb3c2060f1e19d166d8c1dc901e4e60290db3537",
+    "path": "tools/pve/add-iptag.sh",
+    "blob": "872e2c7a611a5b60b17de3fcad9b3b3a0fab6016",
+    "sha256": "b41f27bd5867051d2ee3096f648b06b2c27481dbf8c807a4d8a4b95f1f6cdd0a",
+    "license": "MIT",
+    "license_sha256": "563a66b97b900a1b7b6918b0f9793ed5b22c38c0208c2b68a17c79b8c40f75ae",
+    "selection": "Original header and banner. Adapted full IPv4 mode, periodic checks and local systemd operation. Excludes remote helpers, telemetry, shell configuration, ARP fallback and numeric tag deletion."
   }
 }

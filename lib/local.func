@@ -48,9 +48,13 @@ pxs_select() {
         _pxs_file "install/$name-install.sh" >/dev/null || return 115
         ;;
       pve)
-        [[ $mode == "$name" && $name == nic-offloading-fix ]] || return 115
+        [[ $mode == "$name" ]] || return 115
         PXS_ENTRY="tools/pve/$name.sh"
-        _pxs_file tools/pve/nic-offloading.py >/dev/null || return 115
+        case $name in
+          nic-offloading-fix) _pxs_file tools/pve/nic-offloading.py >/dev/null || return 115 ;;
+          add-iptag) _pxs_file tools/pve/add-iptag.py >/dev/null || return 115 ;;
+          *) return 115 ;;
+        esac
         ;;
       vm)
         [[ $mode == "$name" ]] || return 115

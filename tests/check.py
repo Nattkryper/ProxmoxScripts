@@ -43,9 +43,9 @@ def inspect(files):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
-            if name.startswith("tools/pve/nic-offloading"):
+            if name.startswith(("tools/pve/nic-offloading", "tools/pve/add-iptag")):
                 require(not re.search(r"https?://|\b(?:curl|wget|socket|ssh|apt|apt-get|pip|nc|git|eval)\b",
-                                      line, re.I), "Unexpected dependency in NIC tool")
+                                      line, re.I), "Unexpected dependency in local host tool")
             original = line
             if name == "updates/guest.py":
                 # Only the fixed release lookups and the signed data directory are allowed.
@@ -104,6 +104,7 @@ def check_registry(files):
     urls = bundle.locked_urls(apps, lock)
     require({"adguard", "docker", "haos", "nginxproxymanager", "vaultwarden", "mqtt", "zigbee2mqtt", "calibre-web-automated", "jellyfin"} <= apps.keys(), "missing pilot")
     require("nic-offloading-fix" in apps and not urls["nic-offloading-fix"], "Offline NIC tool")
+    require("add-iptag" in apps and not urls["add-iptag"], "Offline IP tagging tool")
     example = "sample\tct\tdebian\tsample\t-\t-\t-\t-\t-\n"
     expanded = bundle.applications(registry + example)
     require(expanded["sample"][0] == {"ct/sample.sh", "install/sample-install.sh",

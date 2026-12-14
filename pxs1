@@ -35,6 +35,7 @@ LABELS = {
     "zigbee2mqtt": ("Zigbee2MQTT", "LXC"),
     "jellyfin": ("Jellyfin", "LXC"),
     "calibre-web-automated": ("Calibre-Web-Automated", "LXC"),
+    "add-iptag": ("PVE LXC & VM IP Tags", "Host tool"),
     NIC: ("Intel e1000e NIC Offloading Fix", "Host tool"),
 }
 
