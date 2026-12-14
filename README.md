@@ -4,31 +4,24 @@ An independently maintained downstream of Proxmox Community Scripts. We keep the
 
 **Lab branch** · The [Intel NIC offloading tool](docs/intel-nic.md) and [nine-app update menu](updates/README.md) are experimental. The signed command below still installs v0.2.0.
 
-## Graphical pxs1 · test branch
+## Graphical pxs1 and update · test branch
 
-Run this once as root in the Proxmox node's Bash shell to test the launcher over the permanent text launcher. It checks the new file, refuses unrelated files, verifies the current signed release and replaces only /usr/local/bin/pxs1. No reboot is required.
+Run this once in the node's root Bash shell for pxs1. Run it separately inside each supported test LXC or Docker VM for update. It recognizes existing installations, checks pinned file hashes and asks before installing missing prerequisites. It never walks the node's guests. Do not run this inside Home Assistant OS.
 
 ```bash
 (
   set -e
-  cd /usr/local/bin
-  f=$(mktemp .pxs1.XXXXXXXX)
+  f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/9b807b764f95b0ee0072483f0c49e82e19ab2633/pxs1 -o "$f"
-  echo "1eb8cbc0f5eb384a53a57b2c05c08cda42af1216a040ebe044aac367b06628d2  $f" | sha256sum -c -
-  if [[ -e pxs1 || -L pxs1 ]]; then
-    [[ -f pxs1 && ! -L pxs1 ]] || exit 1
-    cmp -s "$f" pxs1 || echo "92beb43d3aa9c48a82657df2b7b659c93af596d14101ac521d957e39bf8b2974  pxs1" | sha256sum -c -
-  fi
-  chmod 700 "$f"
-  "./$f" verify
-  mv -fT "$f" pxs1
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/3a1b81dfcd7dfe46ce97a4f303cbe22178a3c401/tools/setup-graphical.sh -o "$f"
+  echo "c1d22f2ff4e2bdf65874fbd801ed80b568abf39ece777fd2d2873c8fea4ec657  $f" | sha256sum -c -
+  /bin/bash -p "$f"
 )
 ```
 
-Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Look for **Dystem's Proxmox Scripts** on the blue verification screen and the main menu. Use the arrow keys and Enter to select, or Esc to exit. The signed verifier still asks for confirmation in the terminal. Cancel there to test without creating a guest. Smaller terminals or missing whiptail use the original text menu. Direct commands and the local rollback record are unchanged.
+Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Choose an item with the arrow keys and Enter. The blue confirmation defaults to Back. Start re-verifies the pinned kit, checks that the chosen entry belongs to the signed inventory and runs the verified installer. Direct application commands also use the confirmation. Small terminals and missing whiptail retain the signed text interface. The signed verifier and local rollback record are unchanged.
 
-Only signed entries appear. The current v0.2.0 installers have their original titles. This branch's installer branding and optional Intel host tool require a future approved release. To undo the menu change, verify the installed launcher matches the new checksum above and use the original setup below, substituting that checksum for the previous fixed launcher's 4452832d… checksum in the existing-file check.
+Inside a test guest run `update` and choose option 2. See [guest update behavior](updates/README.md). The setup uses unsigned, checksum-pinned lab UI files. Only signed installer entries appear in pxs1. The v0.2.0 installers retain their own titles and console output. This branch's installer branding, default guest provisioning and optional Intel tool require a future approved release. The host setup accepts the previous permanent text and graphical launchers. To return to the permanent text launcher, independently verify the installed lab launcher matches SHA-256 f4be410cd4c7c141b5f6198dc074ed8b5b97f2aaaa5716b33db9f134c4fdd372 and use that hash in the existing-file check in the original setup below.
 
 ## v0.2.0 · Signed fresh installs
 
