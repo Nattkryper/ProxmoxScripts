@@ -5,6 +5,7 @@ import hashlib
 import io
 import tarfile
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,6 +40,24 @@ class BlueScreen(unittest.TestCase):
                 self.assertIn(token, args)
             self.assertIn("no verified publisher signature", " ".join(args))
             self.assertIn("b"*64, " ".join(args))
+            self.assertIn("https://hub.docker.com/r/crocodilestick/calibre-web-automated/tags?name=v4.1.0", args[-3])
+
+    def test_source_links_and_preview(self):
+        for app, tag in ((g.NPM, "v2.17.1"), (g.Z2M, "2.14.4"), (g.CWA, "v4.0.8"),
+                         ("adguard", "v1.0.2")):
+            links = g.release_links(app, tag.removeprefix("v"))
+            self.assertIn(f"https://github.com/{g.PUBLISHERS[app][0]}/releases/tag/{tag}", links)
+            self.assertEqual("hub.docker.com" in links, app == g.CWA)
+        self.assertRaises(RuntimeError, g.release_links, g.NPM, "2.17.1\\nother")
+        self.run.return_value = subprocess.CompletedProcess([], 1, stderr="")
+        for columns, lines in ((64, 18), (80, 24), (120, 40)):
+            with patch.object(shutil, "get_terminal_size", return_value=os.terminal_size((columns, lines))):
+                self.assertFalse(g.unsigned_consent(g.NPM, g.BASELINE[g.NPM], "0"*40, preview=True))
+                args = self.run.call_args.args[0]
+                self.assertIn("https://github.com/NginxProxyManager/nginx-proxy-manager/releases/tag/v2.17.1", args[-3])
+                self.assertIn("--scrolltext", args)
+                self.assertLess(int(args[-2]), lines)
+                self.assertLess(int(args[-1]), columns)
 
     def test_brand_and_previous_launcher(self):
         self.assertEqual(g.BRAND, "Dystem's Proxmox Scripts")

@@ -191,6 +191,8 @@ def stage(work, local, manifest=None):
         verify(work, WEB_KEY, work / "web.asc", archive)
     unpack(archive, work / WEB, WEB)
     require(web_version(work) == web, "Web Vault archive version mismatch")
+    note(f"Server source\nhttps://github.com/dani-garcia/vaultwarden/releases/tag/{tag}\n"
+         f"Web Vault source\nhttps://github.com/dani-garcia/bw_web_builds/releases/tag/v{web}")
     done(f"Verified     Vaultwarden {tag}  ·  Web Vault {web}")
     return tag, web
 
@@ -453,11 +455,16 @@ class Screen:
             self.timer.start()
         self.draw()
 
+    @staticmethod
+    def link_size(height):
+        size = shutil.get_terminal_size(fallback=(64, 18))
+        return str(min(height, max(16, size.lines - 1))), str(min(106, max(62, size.columns - 2)))
+
     def confirm(self, label):
         detail = "\n".join(self.notes[-3:])
         prompt = (detail + "\n\n" if detail else "") + label + "\n\nUse a tested backup. Services may restart."
         return self.dialog(self.title, "--defaultno", "--yes-button", "Continue", "--no-button",
-                           "Cancel", "--scrolltext", "--yesno", prompt, "16", "60") is not None
+                           "Cancel", "--scrolltext", "--yesno", prompt, *self.link_size(21)) is not None
 
     def result(self, error=None):
         self.close()
@@ -467,7 +474,7 @@ class Screen:
         if error:
             text = error + "\n\n" + text
         self.dialog("Update stopped" if error else self.title, "--scrolltext", "--msgbox",
-                    text, "16", "60")
+                    text, *self.link_size(22))
 
 
 def note(message):
@@ -1252,10 +1259,20 @@ PUBLISHERS = {
 }
 
 
+def release_links(app, target):
+    # Display only locally constructed links. Never render a remote URL in the dialog.
+    version(target)
+    repo, prefix = PUBLISHERS[app]
+    tag = prefix + target
+    links = f"GitHub release\nhttps://github.com/{repo}/releases/tag/{tag}"
+    if app == CWA:
+        links += f"\nDocker Hub image\nhttps://hub.docker.com/r/crocodilestick/calibre-web-automated/tags?name={tag}"
+    return links
+
+
 def unsigned_consent(app, target, pin, preview=False):
     require(sys.stdin.isatty(), "Interactive confirmation required")
-    source = ("Docker Hub / crocodilestick/calibre-web-automated" if app == CWA
-              else "GitHub / " + PUBLISHERS[app][0])
+    source = release_links(app, target)
     title = ("Preview | " if preview else "") + "Warning - no verified publisher signature"
     prompt = (f"{NAMES[app]} {target}\n{source}\n"
               f"{'Image SHA-256' if app == CWA else 'Commit'}\n{pin}\n\n"
@@ -1266,7 +1283,7 @@ def unsigned_consent(app, target, pin, preview=False):
     if screen:
         accepted = screen.dialog(title, "--defaultno", "--yes-button", "Continue",
                                  "--no-button", "Cancel", "--scrolltext", "--yesno",
-                                 prompt, "17", "62") is not None
+                                 prompt, *screen.link_size(22)) is not None
     else:
         print(title, prompt, sep="\n")
         accepted = input("Continue? [y/N] ").strip().lower() == "y"
@@ -1330,6 +1347,7 @@ def publisher(work, app, current):
     parsed = version(target)
     require(target == ".".join(map(str, parsed)), "Noncanonical release")
     note(f"Publisher lists stable version {target}.")
+    note(release_links(app, target))
     if app == CWA:
         path = work / "image.json"
         download(f"https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/{tag}",
@@ -1533,7 +1551,7 @@ def main():
         require(sys.argv[1:] == ["--preview-warning"], "Run preview by itself")
         if use_screen(opts):
             screen = Screen()
-        unsigned_consent(NPM, "(example)", "0" * 40, preview=True)
+        unsigned_consent(NPM, BASELINE[NPM], "0" * 40, preview=True)
         return
     import fcntl
     require(os.geteuid() == 0, "Run as root")

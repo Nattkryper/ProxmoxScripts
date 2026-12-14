@@ -263,7 +263,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 bb81731954ef8a48dab56d3ced7bb1731bb3ccc534f94cb91b13f8b042055f43
+updates/guest.py	sha256 624c56faaf24ffec02700e5f4b8751bdb093bef4e07a73c15e5728128da82d2c
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -287,6 +287,8 @@ updates/guest.py	download("https://codeload.github.com/dani-garcia/vaultwarden/t
 updates/guest.py	src = work / "source"
 updates/guest.py	unpack(work / "server.tar", src, "vaultwarden-" + tag if manifest else "source")
 updates/guest.py	settings = (src / "docker/DockerSettings.yaml").read_text()
+updates/guest.py	note(f"Server source\nhttps://github.com/dani-garcia/vaultwarden/releases/tag/{tag}\n"
+updates/guest.py	f"Web Vault source\nhttps://github.com/dani-garcia/bw_web_builds/releases/tag/v{web}")
 updates/guest.py	src = work / "source"
 updates/guest.py	minimum = tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
 updates/guest.py	packages = tomllib.loads((src / "Cargo.lock").read_text())["package"]
@@ -419,7 +421,9 @@ updates/guest.py	if app == NPM:
 updates/guest.py	run("docker", "rename", held, CWA)
 updates/guest.py	run("docker", "start", CWA)
 updates/guest.py	NPM: ("NginxProxyManager/nginx-proxy-manager", "v"),
-updates/guest.py	source = ("Docker Hub / crocodilestick/calibre-web-automated" if app == CWA
+updates/guest.py	links = f"GitHub release\nhttps://github.com/{repo}/releases/tag/{tag}"
+updates/guest.py	links += f"\nDocker Hub image\nhttps://hub.docker.com/r/crocodilestick/calibre-web-automated/tags?name={tag}"
+updates/guest.py	source = release_links(app, target)
 updates/guest.py	prompt = (f"{NAMES[app]} {target}\n{source}\n"
 updates/guest.py	"A compromised source could supply malicious code with access to your data. "
 updates/guest.py	"Do you trust this source for this update?"))
@@ -461,7 +465,7 @@ updates/guest.py	if app in APT:
 updates/guest.py	require(not ALPINE or app == "adguard", "APK does not accept manifests")
 updates/guest.py	require(app not in APT, "APT does not accept manifests")
 updates/guest.py	if app in APT or (ALPINE and app in APK):
-updates/guest.py	unsigned_consent(NPM, "(example)", "0" * 40, preview=True)
+updates/guest.py	unsigned_consent(NPM, BASELINE[NPM], "0" * 40, preview=True)
 updates/guest.py	for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
 vendor/core/api/api.func	_cs_source_func api/exitcodes.func
 vendor/core/api/api.func	_cs_source_func api/errorlog.func
