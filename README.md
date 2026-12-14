@@ -2,17 +2,15 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
-## Test branch · PVE LXC & VM IP Tags
+## v0.6.0 · Graphical installs and maintenance
 
-[Preview full IPv4 tags on the Proxmox node](docs/ip-tags.md). The optional local timer tracks address changes every five minutes. Managed IP tags use yellow with black text across the datacenter. Only tags added by the tool are eligible for removal. The signed release below is unchanged.
+Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. The menu includes nine installers and two optional host tools. Select **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
 
-## v0.5.0 · Graphical installs and maintenance
-
-Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. Choose one of nine installers or **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
+Choose **11 · [PVE LXC & VM IP Tags](docs/ip-tags.md)** or run `pxs1 add-iptag`. Older launchers may show `add-iptag` until you repeat the node setup below. Choose option 1 to preview or option 3 to enable five-minute updates with yellow tags and black text. Colors apply across the datacenter for each matching IP. The tested yellow-tag timer needs no reinstall. VMs require a working QEMU guest agent.
 
 New LXCs and Docker VMs come with the permanent `update` command. Each run fetches the latest compatible signed updater, verifies its SHA-256 and checks for rollback. Run `update --verify` to verify it without starting the menu or `update --check` for an application check. Internet access is required. No application updates run unattended.
 
-For Home Assistant OS use `/opt/proxmoxscripts/haos/<VMID>/update` on the creating node. Existing guests are unchanged. Review the [nine update paths and recovery limits](updates/README.md) before making changes. The separately signed [catalog](release/v0.5.0/updates.json) approves no application migrations for AdGuard Home, Nginx Proxy Manager, Calibre-Web-Automated or Debian Zigbee2MQTT. AdGuard Home can apply publisher-signed patches in the installed major and minor series after confirmation. The other three show upstream availability and still need signed approval to migrate. Alpine Zigbee2MQTT uses APK.
+For Home Assistant OS use `/opt/proxmoxscripts/haos/<VMID>/update` on the creating node. Existing guests are unchanged. Review the [nine update paths and recovery limits](updates/README.md) before making changes. The separately signed [catalog](release/v0.6.0/updates.json) approves no application migrations for AdGuard Home, Nginx Proxy Manager, Calibre-Web-Automated or Debian Zigbee2MQTT. AdGuard Home can apply publisher-signed patches in the installed major and minor series after confirmation. The other three show upstream availability and still need signed approval to migrate. Alpine Zigbee2MQTT uses APK.
 
 ### Graphical setup
 
@@ -23,15 +21,15 @@ Use this once on a node without graphical `pxs1` or inside each older supported 
   set -e
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/22fcd5673577f6ebccf62c6417f4f954157c5a4e/tools/setup-graphical.sh -o "$f"
-  echo "dde1451fb6af70407a5cb208f49be0be603a9ede5048a71e794b7f393fd48754  $f" | sha256sum -c -
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/bb57fd711775718dd2c30b013e8cee1eb65e17f2/tools/setup-graphical.sh -o "$f"
+  echo "ea6d61f6faeef9648bfb173127a084b788e2507decf6fb6caaa661d62afa6e39  $f" | sha256sum -c -
   /bin/bash -p "$f"
 )
 ```
 
 Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Choose an item with the arrow keys and Enter. The blue confirmation defaults to Back. Start re-verifies the pinned kit, checks that the chosen entry belongs to the signed inventory and runs the verified installer. Direct application commands also use the confirmation. Small terminals and missing whiptail retain the signed text interface. The signed verifier and local rollback record are unchanged.
 
-The bootstrap and launcher have pinned SHA-256 hashes. Both are also listed in the signed v0.5.0 manifest. The setup block verifies its downloads by checksum. The installed launcher authenticates the release using the embedded owner key. Guest setup checks the pinned updater checksum. Independently verify the setup digest before first use.
+The bootstrap and launcher have pinned SHA-256 hashes. Both are also listed in the signed v0.6.0 manifest. The setup block verifies its downloads by checksum. The installed launcher authenticates the release using the embedded owner key. Guest setup checks the pinned updater checksum. Independently verify the setup digest before first use.
 
 Then open the menu with
 
@@ -47,7 +45,7 @@ The node needs access to api.github.com and raw.githubusercontent.com. Network e
 
 ### Verify before installing
 
-Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.5.0) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
+Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.6.0) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
 
 **Scope.** The owner reported successful testing of the nine apps and graphical lab menu on earlier builds. The owner also reported all four v0.4.0 updater tests and the permanent guest launcher trial worked. The combined signed kit has offline coverage. Live hardware changes, rollback, every OS variant, network behavior and all upgrade paths remain unverified. Some scripts retain pilot warnings. Back up before installing.
 
