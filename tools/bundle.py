@@ -25,6 +25,8 @@ def applications(registry):
         paths = {f"vendor/core/headers/{kind}/{header}"}
         if kind == "ct" and re.fullmatch("[a-z0-9]+(,[a-z0-9]+)*", systems) and extra == "-":
             paths.update((f"ct/{slug}.sh", f"install/{slug}-install.sh"))
+        elif kind == "pve" and slug == header == "nic-offloading-fix" and systems == extra == "-":
+            paths = {"tools/pve/nic-offloading-fix.sh", "tools/pve/nic-offloading.py"}
         elif kind == "vm" and systems == "-" and extra in ("guest", "-"):
             paths.add(f"vm/{slug}-vm.sh")
             if extra == "guest":

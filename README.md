@@ -2,7 +2,7 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
-**Lab branch** · The [nine-app update menu](updates/README.md) is experimental. The signed command below still installs v0.2.0.
+**Lab branch** · The [Intel NIC offloading tool](docs/intel-nic.md) and [nine-app update menu](updates/README.md) are experimental. The signed command below still installs v0.2.0.
 
 ## v0.2.0 · Signed fresh installs
 

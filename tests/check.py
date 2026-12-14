@@ -37,12 +37,15 @@ def inspect(files):
     for name, data in sorted(files.items()):
         if not name.endswith((".func", ".sh", ".lock", ".tsv", ".py")):
             continue
-        if name == "updates/guest.py":
+        if name.endswith(".py"):
             surface.append(f"{name}\tsha256 {hashlib.sha256(data).hexdigest()}")
         for number, line in enumerate(data.decode().replace("\\\n", " ").splitlines(), 1):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
+            if name.startswith("tools/pve/nic-offloading"):
+                require(not re.search(r"https?://|\b(?:curl|wget|socket|ssh|apt|apt-get|pip|nc|git|eval)\b",
+                                      line, re.I), "Unexpected dependency in NIC tool")
             original = line
             if name == "updates/guest.py":
                 # Only the two fixed release lookups and the signed data directory are allowed.
@@ -98,6 +101,7 @@ def check_registry(files):
     apps = bundle.applications(registry)
     urls = bundle.locked_urls(apps, lock)
     require({"adguard", "docker", "haos", "nginxproxymanager", "vaultwarden", "mqtt", "zigbee2mqtt", "calibre-web-automated", "jellyfin"} <= apps.keys(), "missing pilot")
+    require("nic-offloading-fix" in apps and not urls["nic-offloading-fix"], "Offline NIC tool")
     example = "sample\tct\tdebian\tsample\t-\t-\t-\t-\t-\n"
     expanded = bundle.applications(registry + example)
     require(expanded["sample"][0] == {"ct/sample.sh", "install/sample-install.sh",

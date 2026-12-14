@@ -1,6 +1,6 @@
 # Shared update menu · v0.3.0 lab
 
-The owner tested the previous Vaultwarden menu on a current Debian 13 installation. This expanded build is unsigned and has only offline test evidence. It does not change pxs1, historical releases or running guests. Use isolated clones without real clients, with independent, restorable backups. Check-only operations can download metadata, refresh package lists, run configured package hooks and create temporary files. They do not request package installation or service restarts.
+The owner reported all nine apps worked on the v0.3.0 test candidate. The exact checks, guest variants, upgrade paths, reboot and rollback results were not specified. This report does not cover the later Intel NIC host tool. It does not change pxs1, historical releases or running guests. Use isolated clones without real clients, with independent, restorable backups. Check-only operations can download metadata, refresh package lists, run configured package hooks and create temporary files. They do not request package installation or service restarts.
 
 ## Use the menu
 

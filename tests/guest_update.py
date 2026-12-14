@@ -28,7 +28,8 @@ class Nine(unittest.TestCase):
         stack.enter_context(patch.object(g, "ALPINE", False))
 
     def test_routing(self):
-        names = {line.split()[0] for line in (ROOT / "policy/applications.tsv").read_text().splitlines()}
+        names = {line.split()[0] for line in (ROOT / "policy/applications.tsv").read_text().splitlines()
+                 if line.split()[1] in ("vm", "ct")}
         self.assertEqual(names, set(g.NAMES))
         detect = self.mock("detect")
         menu = self.mock("menu")

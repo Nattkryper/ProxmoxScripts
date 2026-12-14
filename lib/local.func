@@ -44,6 +44,11 @@ pxs_select() {
         PXS_ENTRY="ct/$name.sh"
         _pxs_file "install/$name-install.sh" >/dev/null || return 115
         ;;
+      pve)
+        [[ $mode == "$name" && $name == nic-offloading-fix ]] || return 115
+        PXS_ENTRY="tools/pve/$name.sh"
+        _pxs_file tools/pve/nic-offloading.py >/dev/null || return 115
+        ;;
       vm)
         [[ $mode == "$name" ]] || return 115
         PXS_ENTRY="vm/$name-vm.sh"

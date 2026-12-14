@@ -164,6 +164,7 @@ lib/local.func	_cs_source_func() {
 lib/local.func	source "$_module" || { echo "Failed loading $1" >&2; exit 115; }
 lib/local.func	PXS_ENTRY="ct/$name.sh"
 lib/local.func	_pxs_file "install/$name-install.sh" >/dev/null || return 115
+lib/local.func	PXS_ENTRY="tools/pve/$name.sh"
 lib/local.func	PXS_ENTRY="vm/$name-vm.sh"
 lib/local.func	pxs_digest() {
 lib/local.func	printf '<div align="center"><h2>%s</h2><p>ProxmoxScripts pilot %.12s</p><p>Based on <a href="https://github.com/community-scripts/ProxmoxVE">Community Scripts</a></p></div>\n' "$1" "$PXS_ID"
@@ -178,6 +179,7 @@ policy/applications.tsv	mqtt	ct	debian	mqtt	-	-	-	-	-
 policy/applications.tsv	zigbee2mqtt	ct	debian,alpine	zigbee2mqtt	-	-	-	-	-
 policy/applications.tsv	jellyfin	ct	ubuntu,debian	jellyfin	-	-	-	-	-
 policy/applications.tsv	calibre-web-automated	ct	debian	calibre-web-automated	-	-	-	-	-
+policy/applications.tsv	nic-offloading-fix	pve	-	nic-offloading-fix	-	-	-	-	-
 policy/artifacts.lock	docker	8798aa4d5fcda63ffe818fd6bc3b8ee5d8837fe2a7346bebc3bf21fc7ee3935094417e649bb08a5678fb9303b30b2bf18d147da56c2447563f2a21471c5a6adf  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-amd64-20261209-2687.qcow2
 policy/artifacts.lock	docker	8fb40c025a9684d3ab0176e14879f5943384550d10d008f6b6439c16a269109625ebfa26471de76ffef665361467dfac4de0ef79bb52357bd185e9c7006ed169  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-generic-arm64-20261209-2687.qcow2
 policy/artifacts.lock	docker	644f6a0920e65145731615b3de5da3de0fa4e56ea50bbda9700abda6c68fbfcf0c387c2f9cfe478e6f396cbaa41088c56058cf0078cd2a480a856149b1f12106  https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-nocloud-amd64-20261209-2687.qcow2
@@ -215,6 +217,29 @@ policy/artifacts.lock	zigbee2mqtt	c332207e738f84b7ccf95d5f21f6fdf10b0dc5b133f0a3
 policy/artifacts.lock	calibre-web-automated	5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679  https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8
 policy/artifacts.lock	zigbee2mqtt	1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz
 policy/artifacts.lock	zigbee2mqtt	e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+tools/pve/nic-offloading-fix.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
+tools/pve/nic-offloading-fix.sh	exec /usr/bin/python3 -I "$helper" --check
+tools/pve/nic-offloading-fix.sh	rows=$(/usr/bin/python3 -I "$helper" --list) || exit 1
+tools/pve/nic-offloading-fix.sh	/usr/bin/python3 -I "$helper" --select "$iface" "$driver" "$pci" "$mac" || exit 1
+tools/pve/nic-offloading-fix.sh	/usr/bin/python3 -I "$helper" --check
+tools/pve/nic-offloading.py	sha256 6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f
+tools/pve/nic-offloading.py	def run(*args):
+tools/pve/nic-offloading.py	p = subprocess.run(args, env={"PATH": PATH, "LC_ALL": "C"}, stdin=subprocess.DEVNULL,
+tools/pve/nic-offloading.py	return parse(run("ethtool", "-k", name))
+tools/pve/nic-offloading.py	run("ethtool", "-K", nic["name"], *(item for pair in pairs for item in pair))
+tools/pve/nic-offloading.py	run("systemctl", "disable", "--now", unit.name)
+tools/pve/nic-offloading.py	run("systemctl", "daemon-reload")
+tools/pve/nic-offloading.py	require(not os.path.lexists(path) and run("systemctl", "show", "-p", "LoadState",
+tools/pve/nic-offloading.py	run("systemd-run", "--quiet", "--collect", "--unit=" + timer, "--on-active=120s",
+tools/pve/nic-offloading.py	"--timer-property=AccuracySec=1s", "/usr/bin/python3", "-I", str(helper),
+tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", timer + ".timer")
+tools/pve/nic-offloading.py	run("systemctl", "daemon-reload")
+tools/pve/nic-offloading.py	run("systemctl", "enable", "--now", unit.name)
+tools/pve/nic-offloading.py	run("systemctl", "is-enabled", "--quiet", unit.name)
+tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
+tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
+tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
+tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 updates/guest.py	sha256 2d2a9a4fedc7da45cdbfbeb03f6f65ada5995861d3e7504421619182e09860df
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"

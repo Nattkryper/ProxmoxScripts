@@ -41,7 +41,7 @@ export DIAGNOSTICS=yes TELEMETRY_URL=https://invalid.example
 export COMMUNITY_SCRIPTS_CORE_URL=https://invalid.example
 verify_only() (source ./pilot.sh "$1" verify)
 verify_only "$PXS_ID"
-[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos\nvaultwarden\nnginxproxymanager\nmqtt\nzigbee2mqtt\njellyfin\ncalibre-web-automated' ]] || fail registry-list
+[[ $(source ./pilot.sh "$PXS_ID" list) == $'adguard\ndocker\nhaos\nvaultwarden\nnginxproxymanager\nmqtt\nzigbee2mqtt\njellyfin\ncalibre-web-automated\nnic-offloading-fix' ]] || fail registry-list
 reject verify_only "$(printf '%064d' 0)"
 (
   export PXS_ROOT="$extra_root" PXS_ID="$extra_id"
@@ -61,6 +61,12 @@ reject _pxs_file install/unlisted.sh
 reject pxs_select unknown
 reject pxs_select ../adguard
 reject pxs_select update-docker
+reject pxs_select update-nic-offloading-fix
+(
+  pxs_select nic-offloading-fix
+  [[ $PXS_KIND == pve && $PXS_ENTRY == tools/pve/nic-offloading-fix.sh ]] || fail nic-tool
+  reject pxs_check_ct
+)
 reject pxs_select update-update-adguard
 (
   for slug in vaultwarden nginxproxymanager mqtt zigbee2mqtt jellyfin calibre-web-automated; do (

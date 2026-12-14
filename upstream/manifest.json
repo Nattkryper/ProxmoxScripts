@@ -2,6 +2,17 @@
   "schema_version": 1,
   "observed_on": "2026-12-12",
   "status": "experimental",
+  "host_tools": [{
+    "file": "tools/pve/nic-offloading-fix.sh",
+    "source": "community-scripts/ProxmoxVE",
+    "commit": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "tree": "bc3879d4d72c20fcd8c18a67a032793b101a3bff",
+    "blob": "2320c0d063d7c02e59760641b6a6a2ceb92cd54c",
+    "sha256": "c4d33316c4f58eb78ba4a9aa3db0e8ce292b982277a44fd0c07b0c54b8eccf74",
+    "author": "rcastley",
+    "license": "MIT",
+    "status": "Adapted header and checklist. Local transactional backend replaces the original service loop."
+  }],
   "imports": [
     {
       "repository": "https://github.com/community-scripts/ProxmoxVE",
