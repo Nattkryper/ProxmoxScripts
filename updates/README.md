@@ -1,10 +1,10 @@
-# Shared update menu · v0.3.0 lab
+# Shared update menu · v0.3.0
 
 The owner reported all nine apps worked on the v0.3.0 test candidate. The exact checks, guest variants, upgrade paths, reboot and rollback results were not specified. This report does not cover the later Intel NIC host tool. It does not change pxs1, historical releases or running guests. Use isolated clones without real clients, with independent, restorable backups. Check-only operations can download metadata, refresh package lists, run configured package hooks and create temporary files. They do not request package installation or service restarts.
 
 ## Use the menu
 
-On a clone use [graphical test setup](../README.md#graphical-pxs1-and-update--test-branch) once inside the guest. The node launcher cannot change existing guest files. The guest setup checks the previous lab wrapper, accepts recognized versions and runs a preview before installing. It asks before adding missing dependencies from configured package sources. Alpine provides whiptail through newt.
+On a clone use [graphical setup](../README.md#graphical-setup) once inside the guest. The node launcher cannot change existing guest files. The guest setup checks the previous lab wrapper, accepts recognized versions and runs a preview before installing. It asks before adding missing dependencies from configured package sources. Alpine provides whiptail through newt.
 
 Run `update` or `Update` from a root terminal with at least 64 columns and 18 lines. Choose 1 to update, 2 for checks, 3 for OS maintenance or 4 for a health check or Vaultwarden token management. Esc cancels at the menu. Changes still need explicit confirmation. A progress bar shows the current stage, with elapsed time during long operations. Percentages represent stages, not bytes or a completion estimate. APT shows the simulated plan before confirmation and uses --yes after approval. Package scripts requiring manual input can fail in graphical mode. Check local package state before retrying. Secrets are entered in masked dialogs and kept out of command arguments.
 
@@ -34,7 +34,7 @@ For copied deployments keep the printed private recovery directory. After a fail
 
 ## YubiKey migration policy
 
-AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. A later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
+AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. v0.3.0 ships an empty signed catalog. Each later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
 
 The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. No migration catalog has been signed. Never approve incompatible runtime or schema changes through this format.
 

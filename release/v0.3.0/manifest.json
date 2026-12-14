@@ -1,0 +1,64 @@
+{
+  "project": "Nattkryper/ProxmoxScripts",
+  "version": "v0.3.0",
+  "channel": "install-tested",
+  "authorization": "requires detached owner signature",
+  "source_commit": "7eacd28844bfac77813c3a0676c95e09b54ac56e",
+  "candidate_id": "c471cfc0287f6e640f6e127117228e40422a52130d7c36dfbf5db153a4c2c601",
+  "bundle_sha256": "46cc5e591899048ef1395062a7c65cf70fc437d8279724d925eb5876ec910e23",
+  "upstream": {
+    "https://github.com/community-scripts/ProxmoxVE": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "https://github.com/community-scripts/core": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854"
+  },
+  "sha256": {
+    "upstream/manifest.json": "a1a12f01ba87af3cdb694bf66be47cc400a0a65b4091c76cd993b9eff15687f6",
+    "upstream/files.json": "80f8fbb266373131e77b9fbe3957a2374e887d2b29d7676a784d0cd083a5f5b3",
+    "upstream/expansion.json": "798aa7ff7f2d93b19336c5d65484a3d05e96a7e1f6cc46852aa33cb41d07f938",
+    "NOTICE.md": "b12829d934357e0fd16271711e2c8ec46608d491f2a5bc48c2dbe6eb715d0318",
+    "policy/artifacts.lock": "1bf0081200f78f6caf0e48dc669c644b6b1b859945230de8ebb95af28114f326",
+    "policy/applications.tsv": "6637c77fab017fc611be763339cb2b20ff642c2eb3fbdce91939a71197ce6569",
+    "policy/execution.tsv": "3e7265c459761eb61b0b61bc6b2a093c4d7492f71fa05ec8e98d2cb78243aafa",
+    "tools/verify_release.py": "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f",
+    "upstream/four-lxcs.json": "c32c9ab62ada8c735bcb38c727596cf9c7304786e4ea4f2cad30baa9157247aa",
+    "pxs1": "e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b",
+    "tools/setup-graphical.sh": "8586ee9a9c279332e10f8bf978a80cee5fda4acd668f50dcb9b16c5c4eda2182",
+    "updates/guest.py": "b09bf94c07e501a63d70f4d4f95bef1e74e6c17cc0843f86806d772cab9908f3",
+    "tools/pve/nic-offloading-fix.sh": "41902a92e45ae1fe907e75b9fb44d45dfa951e454278e6fd99e462082a67a60a",
+    "tools/pve/nic-offloading.py": "6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f"
+  },
+  "apps": [
+    "adguard",
+    "docker",
+    "haos",
+    "vaultwarden",
+    "nginxproxymanager",
+    "mqtt",
+    "zigbee2mqtt",
+    "jellyfin",
+    "calibre-web-automated",
+    "nic-offloading-fix"
+  ],
+  "scope": "Nine fresh installers and maintenance menus, graphical launcher and optional experimental Intel NIC host tool. No unattended changes. This signature does not approve future app artifacts.",
+  "evidence": {
+    "owner_reports": [
+      "Fresh installs on earlier builds across all nine apps",
+      "All nine v0.3.0 lab paths reported working. Individual upgrade and variant details unspecified.",
+      "Graphical launcher and separate Intel NIC lab entry worked. No confirmation of changing hardware settings."
+    ],
+    "automation": "42 Bash syntax checks, 37 URL locks, policy and mock checks passed. ShellCheck 0 errors and 175 inherited warnings. 62 launcher, guest, Vaultwarden and NIC tests passed.",
+    "unverified": [
+      "Exact combined signed build on Proxmox, including the integrated NIC preview",
+      "NIC changes, persistence and rollback on hardware",
+      "Every OS and architecture variant, reboot, application migrations, recovery and traffic audit"
+    ]
+  },
+  "advisories": [
+    "Original payload retains lab warnings. Docker login defaults may expose root access. Isolate the host and restrict the management network.",
+    "Replace localhost TLS before Vaultwarden use. Restrict port 81 and claim the first proxy admin immediately. Review DNS plugins before use.",
+    "Use a private MQTT network. Port 1883 is unencrypted. Pass through only the required coordinator to Zigbee2MQTT.",
+    "Change Calibre-Web-Automated default credentials immediately. Imports delete staged files. Claim Jellyfin privately.",
+    "Back up before installing. No automatic rollback. Check withdrawals independently.",
+    "Use independent console access for NIC changes. Networking can drop and rollback is best effort. Leave healthy interfaces alone.",
+    "Existing guests need separate setup. Some application upgrades require a separately signed approval. Back up first."
+  ]
+}

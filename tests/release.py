@@ -1,4 +1,4 @@
-"""Validate both signed release kits and negative controls, without invoking an installer."""
+"""Validate all signed release kits and negative controls, without invoking an installer."""
 from pathlib import Path
 import io
 import json
@@ -29,9 +29,12 @@ def check(kit, signed):
         # Reproduce the historical release from its own source, independently of
         # the current lab registry. Never execute files from the extracted tree.
         ref = {"v0.1.0": "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3",
-               "v0.2.0": "335d3b63c725c4e3e1ee8f32d44546049624540d"}[kit.name]
-        added = bundle.ADDED - {"updates/guest.py"}
-        if kit.name != "v0.2.0":
+               "v0.2.0": "335d3b63c725c4e3e1ee8f32d44546049624540d",
+               "v0.3.0": "7eacd28844bfac77813c3a0676c95e09b54ac56e"}[kit.name]
+        added = bundle.ADDED.copy()
+        if kit.name != "v0.3.0":
+            added -= {"updates/guest.py"}
+        if kit.name == "v0.1.0":
             added -= {"upstream/four-lxcs.json"}
         source = folder / "source"
         source.mkdir()
@@ -48,7 +51,7 @@ def check(kit, signed):
         assert (kit / "bundle.tar").read_bytes() == output.read_bytes()
         assert sha == meta["bundle_sha256"] and identity == meta["candidate_id"]
         for path, digest in meta["sha256"].items():
-            assert vr.digest(((ROOT if path.startswith("tools/") else source) / path).read_bytes()) == digest
+            assert vr.digest(((ROOT if path == "tools/verify_release.py" else source) / path).read_bytes()) == digest
         data = output.read_bytes()
         assert vr.unpack(data, identity, folder / "contents") == meta["apps"]
         reject(vr.unpack, data, "0" * 64, folder / "bad")
@@ -85,6 +88,23 @@ def check(kit, signed):
         print("PASS signature, version binding, damaged payload, manifest and signature rejection")
 
 
+def check_catalog(kit):
+    raw = (kit / "updates.json").read_bytes()
+    assert json.loads(raw) == {"project": vr.PROJECT, "release": kit.name, "transitions": []}
+    cmd = ["ssh-keygen", "-Y", "verify", "-f", str(kit / "allowed_signers"),
+           "-I", vr.PROJECT, "-n", "proxmoxscripts-updates-v1", "-s", str(kit / "updates.json.sig")]
+    def verify(data):
+        subprocess.run(cmd, input=data, check=True, capture_output=True)
+    verify(raw)
+    reject(verify, raw + b" ")
+    cmd[-3] = vr.NAMESPACE
+    reject(verify, raw)
+    print("PASS empty update catalog, modified catalog and cross-namespace rejection")
+
+
 if __name__ == "__main__":
     check(ROOT / "release/v0.1.0", True)
-    check(ROOT / "release/v0.2.0", sys.argv[1:] != ["--before-signing"])
+    check(ROOT / "release/v0.2.0", True)
+    check(ROOT / "release/v0.3.0", sys.argv[1:] != ["--before-signing"])
+    if sys.argv[1:] != ["--before-signing"]:
+        check_catalog(ROOT / "release/v0.3.0")

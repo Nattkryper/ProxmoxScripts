@@ -2,11 +2,15 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
-**Lab branch** · The [Intel NIC offloading tool](docs/intel-nic.md) and [nine-app update menu](updates/README.md) are experimental. The signed command below still installs v0.2.0.
+## v0.3.0 · Graphical installs and maintenance
 
-## Graphical pxs1 and update · test branch
+Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. Choose one of nine installers or **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
 
-Run this once in the node's root Bash shell for pxs1. Run it separately inside each supported test LXC or Docker VM for update. It recognizes existing installations, checks pinned file hashes and asks before installing missing prerequisites. It never walks the node's guests. Do not run this inside Home Assistant OS.
+New supported LXCs and Docker VMs include `update`. For Home Assistant OS use `/opt/proxmoxscripts/haos/<VMID>/update` on the creating node. Existing guests are unchanged. Review the [nine update paths and recovery limits](updates/README.md) before making changes. The separately signed [catalog](release/v0.3.0/updates.json) approves no application migrations for AdGuard Home, Nginx Proxy Manager, Calibre-Web-Automated or Debian Zigbee2MQTT. Other paths use their own verification methods.
+
+### Graphical setup
+
+Run this once in the node's root Bash shell for pxs1. Run it separately inside each supported LXC or Docker VM for update. It recognizes existing installations, checks pinned file hashes and asks before installing missing prerequisites. It never walks the node's guests. Do not run this inside Home Assistant OS.
 
 ```bash
 (
@@ -21,35 +25,7 @@ Run this once in the node's root Bash shell for pxs1. Run it separately inside e
 
 Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Choose an item with the arrow keys and Enter. The blue confirmation defaults to Back. Start re-verifies the pinned kit, checks that the chosen entry belongs to the signed inventory and runs the verified installer. Direct application commands also use the confirmation. Small terminals and missing whiptail retain the signed text interface. The signed verifier and local rollback record are unchanged.
 
-Inside a test guest run `update` and choose option 2. See [guest update behavior](updates/README.md). The setup uses unsigned, checksum-pinned lab UI files. The graphical v0.2.0 menu adds **10 · Intel e1000e NIC Offloading Fix** as a separately signed host lab tool. Open it for a read-only preview. Leave healthy NICs unchanged. See [trial precautions](docs/intel-nic.md). The v0.2.0 installers retain their own titles and console output. This branch's installer branding, default guest provisioning and production inclusion of the Intel tool require a future approved release. The host setup accepts the previous permanent text and graphical launchers. To return to the permanent text launcher, independently verify the installed lab launcher matches SHA-256 e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b and use that hash in the existing-file check in the original setup below.
-
-## v0.2.0 · Signed fresh installs
-
-Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
-
-Already using the permanent launcher? Run `pxs1 list` to check for nine entries, then `pxs1` to open the menu. If your copy still reports v0.1.0 after publication, check GitHub Latest and use setup below if you have the old fixed launcher.
-
-### One-time setup for pxs1
-
-Paste this block once per node, including nodes with the previous fixed v0.1.0 launcher. Setup verifies the launcher checksum and a live signed release before atomically installing the command for root. It accepts the previous official launcher or an identical copy, refuses unknown files and leaves `pxs` untouched.
-
-```bash
-(
-  set -e
-  cd /usr/local/bin
-  f=$(mktemp .pxs1.XXXXXXXX)
-  trap 'rm -f "$f"' EXIT
-  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/15027b4ee0f19b860e65d4ddbd1c0973e2d3b818/pxs1 -o "$f"
-  echo "92beb43d3aa9c48a82657df2b7b659c93af596d14101ac521d957e39bf8b2974  $f" | sha256sum -c -
-  if [[ -L pxs1 || -e pxs1 ]]; then
-    [[ -f pxs1 && ! -L pxs1 ]] || exit 1
-    cmp -s "$f" pxs1 || echo "4452832d1435e16c3e93f1b5f89354e345a2762c4c800df8a52de0b67861f89c  pxs1" | sha256sum -c - || exit 1
-  fi
-  chmod 700 "$f"
-  "./$f" verify
-  mv -fT "$f" pxs1
-)
-```
+The bootstrap and launcher have pinned SHA-256 hashes. Both are also listed in the signed v0.3.0 manifest. The setup block verifies its downloads by checksum. The installed launcher authenticates the release using the embedded owner key. Guest setup checks the pinned updater checksum. Independently verify the setup digest before first use.
 
 Then open the menu with
 
@@ -65,9 +41,9 @@ The node needs access to api.github.com and raw.githubusercontent.com. Network e
 
 ### Verify before installing
 
-Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.2.0) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
+Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.3.0) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
 
-**Scope.** The owner reported successful installs for all nine applications across three builds. The four additions were tested with this exact payload using the lab launcher. Signed delivery was checked off-host. Full OS, architecture, reboot, update, rollback and network behavior remain unverified. The tested payload retains its original lab warnings. Back up before installing.
+**Scope.** The owner reported successful testing of the nine apps and graphical lab menu on earlier builds. The combined signed kit has offline coverage. Live hardware changes, rollback, every OS variant, network behavior and all upgrade paths remain unverified. Some scripts retain pilot warnings. Back up before installing.
 
 **Before deploying.** Restrict management access and claim admin accounts immediately. Check Docker VM root login settings, configure trusted TLS for Vaultwarden and keep port 81 private. Mosquitto uses plaintext port 1883. Use copies for Calibre imports. Read the [four new application notes](docs/four-lxcs.md).
 
