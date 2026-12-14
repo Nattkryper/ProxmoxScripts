@@ -180,6 +180,95 @@ def private(path):
     return stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077
 
 
+COLOR = "ffd700:000000"
+PAIR = r"[0-9a-fA-F]{6}(?::[0-9a-fA-F]{6})?"
+
+
+def style():
+    data = get("/cluster/options")
+    require(isinstance(data, dict), "Invalid datacenter options")
+    value = data.get("tag-style", {})
+    require(isinstance(value, dict), "Unsupported tag-style response")
+    result = {}
+    for key, item in value.items():
+        if isinstance(item, bool):
+            item = int(item)
+        require(re.fullmatch(r"[a-z-]+", key) and isinstance(item, (int, str))
+                and re.fullmatch(r"[a-zA-Z0-9_:.+;-]+", str(item)), "Unsupported tag style")
+        result[key] = str(item)
+    return result
+
+
+def color_plan(current, tracked, wanted, used):
+    colors = {}
+    for pair in current.get("color-map", "").split(";"):
+        if not pair:
+            continue
+        tag, _, value = pair.partition(":")
+        require(tag and tag not in colors and re.fullmatch(PAIR, value), "Invalid color map")
+        colors[tag] = value
+    next_state = dict(tracked)
+    for ip, previous in tracked.items():
+        require(str(ipaddress.IPv4Address(ip)) == ip and
+                (previous is None or re.fullmatch(PAIR, previous)), "Invalid saved color")
+        if colors.get(ip) != COLOR:
+            # Another administrator changed this entry. Do not undo their edit.
+            next_state.pop(ip)
+        elif ip not in used:
+            if previous is None:
+                del colors[ip]
+            else:
+                colors[ip] = previous
+            next_state.pop(ip)
+    for ip in sorted(wanted):
+        if colors.get(ip) != COLOR:
+            next_state[ip] = colors.get(ip)
+            colors[ip] = COLOR
+    updated = dict(current)
+    if colors:
+        updated["color-map"] = ";".join(f"{k}:{v}" for k, v in colors.items())
+    else:
+        updated.pop("color-map", None)
+    return updated, next_state
+
+
+def sync_colors(node):
+    records = STATE / "colors.json"
+    tracked = {}
+    if os.path.lexists(records):
+        require(stat.S_ISREG(records.lstat().st_mode), "Unsafe color state")
+        tracked = json.loads(records.read_bytes())
+        require(isinstance(tracked, dict), "Invalid color state")
+    guests = json.loads(run("/usr/bin/pvesh", "get", "/cluster/resources", "--type", "vm",
+                            "--output-format", "json"))
+    require(isinstance(guests, list), "Invalid guest inventory")
+    used, wanted = set(), set()
+    for guest in guests:
+        tags = set(re.split(r"[;,\s]+", guest.get("tags") or ""))
+        used.update(tags)
+        kind, vmid = guest["type"], str(guest["vmid"])
+        if guest["node"] != node or kind not in ("lxc", "qemu") or not re.fullmatch(r"[1-9][0-9]{2,8}", vmid):
+            continue
+        file = STATE / f"{kind}-{vmid}.json"
+        if file.is_file() and not file.is_symlink():
+            for ip in json.loads(file.read_bytes())["owned"]:
+                if ip in tags and str(ipaddress.IPv4Address(ip)) == ip:
+                    wanted.add(ip)
+    if not tracked and not wanted:
+        return "No managed IP colors."
+    before = style()
+    after, saved = color_plan(before, tracked, wanted, used)
+    if after != before:
+        require(style() == before, "Tag settings changed. Retry on the next pass.")
+        setting = ",".join(f"{k}={v}" for k, v in after.items())
+        args = ("--tag-style", setting) if after else ("--delete", "tag-style")
+        run("/usr/bin/pvesh", "set", "/cluster/options", *args)
+        require(style() == after, "Could not confirm saved tag colors")
+    if saved != tracked:
+        atomic(records, json.dumps(saved).encode())
+    return f"Yellow with black text verified for {len(wanted)} managed IPs."
+
+
 def synchronize(node, action):
     if os.path.lexists(STATE):
         require(private(STATE), "unsafe state directory")
@@ -190,11 +279,21 @@ def synchronize(node, action):
             require(not os.path.lexists(UNITS / TIMER), "Disable automatic sync first.")
         if action == "sync":
             require(not Path("/opt/iptag/iptag").exists(), "Resolve existing upstream IP-Tag installation first.")
-        return check(node, action)
+        report, errors = check(node, action)
+        try:
+            report += "\n" + sync_colors(node)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+            report += "\nTag color sync failed. Check Datacenter options and quorum."
+            errors += 1
+        return report, errors
 
 
-def units():
-    payload = Path(__file__).read_bytes()
+ORIGINAL = "cc15dec371aab8d1ff4065476e53a35d9ef31d387b3f25b4596848df771d6feb"
+
+
+def units(payload=None):
+    if payload is None:
+        payload = Path(__file__).read_bytes()
     pin = hashlib.sha256(payload).hexdigest()
     script = STATE / "worker.py"
     service = f"""[Unit]
@@ -225,16 +324,21 @@ WantedBy=timers.target
 def configure(enable):
     with locked():
         files = units()
-        for path, data in files.items():
+        before = {}
+        for path in files:
             if os.path.lexists(path):
-                require(stat.S_ISREG(path.lstat().st_mode) and path.read_bytes() == data,
-                        "Unexpected installed files. Use the original tool to disable first.")
+                require(stat.S_ISREG(path.lstat().st_mode), "Unsafe installed path")
+                before[path] = path.read_bytes()
+        if before and before != files:
+            old = before.get(STATE / "worker.py", b"")
+            require(hashlib.sha256(old).hexdigest() == ORIGINAL and before == units(old),
+                    "Unexpected installed worker or unit files. No changes.")
         if enable:
             require(not Path("/opt/iptag/iptag").exists(), "Resolve existing upstream IP-Tag installation first.")
             created = []
             try:
                 for path, data in files.items():
-                    if not path.exists():
+                    if before.get(path) != data:
                         atomic(path, data, 0o600 if path.parent == STATE else 0o644)
                         created.append(path)
                 run("systemctl", "daemon-reload")
@@ -246,7 +350,10 @@ def configure(enable):
                     except (OSError, subprocess.SubprocessError):
                         pass
                 for path in created:
-                    path.unlink(missing_ok=True)
+                    if path in before:
+                        atomic(path, before[path], 0o600 if path.parent == STATE else 0o644)
+                    else:
+                        path.unlink(missing_ok=True)
                 run("systemctl", "daemon-reload")
                 raise
         else:
@@ -272,7 +379,7 @@ def menu(node):
         choice = dialog("--cancel-button", "Exit", "--menu",
                         "Full IPv4 tags on local guests. VMs need a working QEMU guest agent.",
                         "16", "66", "5", "1", "Preview changes (read only)", "2", "Sync once",
-                        "3", "Enable automatic sync every 5 minutes", "4", "Disable automatic sync",
+                        "3", "Enable / upgrade 5-minute sync and IP colors", "4", "Disable automatic sync",
                         "5", "Remove managed tags after disabling")
         if choice is None:
             return
@@ -282,16 +389,23 @@ def menu(node):
             shown = dialog("--scrolltext", "--msgbox", "Preview only. + add, - remove\n\n" + preview, "19", "72")
             if choice == "1" or shown is None:
                 continue
-        prompt = {"2": "Update tags once for running local guests?",
-                  "3": "Install a local timer for all current and future running guests on this node?",
+        prompt = {"2": "Sync once and set IP tags to yellow with black text datacenter-wide?",
+                  "3": "Enable or upgrade 5-minute tagging? Managed IPs will use yellow with black text across the datacenter.",
                   "4": "Remove the timer and worker? Existing tags will remain.",
-                  "5": "Remove recorded tags from local guests, including stopped guests?"}[choice]
+                  "5": "Remove recorded tags, including stopped guests, and retire unused IP colors?"}[choice]
         if dialog("--defaultno", "--yesno", prompt + "\n\nIPs are visible to users who can see tags.",
                   "12", "64") is None:
             continue
         if choice in ("3", "4"):
             configure(choice == "3")
-            message = "Timer installed. First check in about 10 seconds." if choice == "3" else "Timer removed."
+            message = "Timer removed. Existing IP tags and colors remain."
+            if choice == "3":
+                message = "Automatic sync enabled."
+                try:
+                    with locked():
+                        message += "\n" + sync_colors(node)
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+                    message += "\nColor refresh deferred. Check the next timer pass."
         else:
             message, errors = synchronize(node, "sync" if choice == "2" else "clean")
         dialog("--scrolltext", "--msgbox", "Result\n\n" + message, "19", "72")

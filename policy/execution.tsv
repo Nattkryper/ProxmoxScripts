@@ -220,11 +220,13 @@ policy/artifacts.lock	zigbee2mqtt	c332207e738f84b7ccf95d5f21f6fdf10b0dc5b133f0a3
 policy/artifacts.lock	calibre-web-automated	5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679  https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8
 policy/artifacts.lock	zigbee2mqtt	1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz
 policy/artifacts.lock	zigbee2mqtt	e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
-tools/pve/add-iptag.py	sha256 cc15dec371aab8d1ff4065476e53a35d9ef31d387b3f25b4596848df771d6feb
+tools/pve/add-iptag.py	sha256 84b1dab76cb4567c80a43d4b74f965f44cde9470db8c74756fb678d966dd74a5
 tools/pve/add-iptag.py	def run(*cmd, timeout=20):
 tools/pve/add-iptag.py	result = subprocess.run(cmd, env=ENV, stdin=subprocess.DEVNULL, capture_output=True,
 tools/pve/add-iptag.py	return json.loads(run("/usr/bin/pvesh", "get", path, "--output-format", "json"))
 tools/pve/add-iptag.py	run("/usr/bin/pvesh", "set", path + "/config", "--digest", digest, *args)
+tools/pve/add-iptag.py	guests = json.loads(run("/usr/bin/pvesh", "get", "/cluster/resources", "--type", "vm",
+tools/pve/add-iptag.py	run("/usr/bin/pvesh", "set", "/cluster/options", *args)
 tools/pve/add-iptag.py	ExecStartPre=/bin/sh -c 'echo "{pin}  {script}" | /usr/bin/sha256sum --check --status -'
 tools/pve/add-iptag.py	ExecStart=/usr/bin/python3 -I {script} --sync
 tools/pve/add-iptag.py	run("systemctl", "daemon-reload")

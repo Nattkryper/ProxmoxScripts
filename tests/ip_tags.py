@@ -32,6 +32,7 @@ class Host(unittest.TestCase):
             g.STATE.mkdir(exist_ok=True)
             return nullcontext()
         self.mock("locked", lock)
+        self.mock("sync_colors").return_value = "Colors checked"
         self.run = self.mock("run")
         self.get = self.mock("get")
         self.get.side_effect = self.fetch
@@ -174,6 +175,23 @@ class Host(unittest.TestCase):
         self.assertRaises(RuntimeError, g.configure, True)
         self.assertEqual(path.read_text(), "unrelated")
 
+    def test_legacy_worker_upgrade_and_rollback(self):
+        payload = subprocess.check_output(["git", "show", "965f2bea04642ac5c2e80fa133215b20621d5f0d:tools/pve/add-iptag.py"], cwd=ROOT)
+        g.STATE.mkdir()
+        files = g.units(payload)
+        for path, data in files.items():
+            path.write_bytes(data)
+        self.record.write_text("preserved")
+        self.run.side_effect = [b"", subprocess.CalledProcessError(1, "enable"), b""]
+        self.assertRaises(subprocess.CalledProcessError, g.configure, True)
+        for path, data in files.items():
+            self.assertEqual(path.read_bytes(), data)
+        self.run.side_effect = None
+        g.configure(True)
+        for path, data in g.units().items():
+            self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(self.record.read_text(), "preserved")
+
     def test_menu_cancel(self):
         dialog = self.mock("dialog")
         with patch.object(g.sys.stdin, "isatty", return_value=True), patch.object(g.sys.stdout, "isatty", return_value=True):
@@ -182,6 +200,53 @@ class Host(unittest.TestCase):
             self.assertIn("--defaultno", dialog.call_args_list[2].args)
         self.run.assert_not_called()
         self.assertFalse(g.STATE.exists())
+
+
+class ColorTests(unittest.TestCase):
+    def test_maps_and_restore(self):
+        self.assertEqual(g.COLOR, "ffd700:000000")
+        style = {"shape": "full", "case-sensitive": "0", "ordering": "config",
+                 "color-map": "prod:112233;123:000000:eeeeee;" + IP + ":884433"}
+        result, tracked = g.color_plan(style, {}, {IP}, {IP})
+        self.assertEqual(tracked, {IP: "884433"})
+        self.assertEqual(result["color-map"], style["color-map"].replace("884433", g.COLOR))
+        self.assertEqual(g.color_plan(result, tracked, set(), set()), (style, {}))
+
+    def test_dhcp_and_shared_guest(self):
+        style, tracked = g.color_plan({}, {}, {IP}, {IP})
+        self.assertEqual(g.color_plan(style, tracked, {IP}, {IP}), (style, tracked))
+        second, state = g.color_plan(style, tracked, {NEXT}, {NEXT, IP})
+        self.assertEqual(state, {IP: None, NEXT: None})
+        third, state = g.color_plan(second, state, {NEXT}, {NEXT})
+        self.assertEqual(third, {"color-map": NEXT + ":" + g.COLOR})
+        self.assertEqual(g.color_plan(third, state, set(), set()), ({}, {}))
+
+    def test_manual_changes_and_invalid_settings(self):
+        manual = {"color-map": IP + ":123456"}
+        self.assertEqual(g.color_plan(manual, {IP: None}, set(), set()), (manual, {}))
+        self.assertRaises(RuntimeError, g.color_plan, {"color-map": "bad:green"}, {}, {IP}, {IP})
+        with patch.object(g, "get", return_value={"tag-style": "unknown"}):
+            self.assertRaises(RuntimeError, g.style)
+
+    def test_batch_and_concurrent_edit(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "STATE", Path(tmp)), \
+                patch.object(g, "run") as run, patch.object(g, "get") as get:
+            (g.STATE / "lxc-101.json").write_text(json.dumps({"owned": [IP, NEXT]}))
+            listing = json.dumps([dict(node="pve", vmid=101, type="lxc", tags="prod;" + IP + ";" + NEXT)])
+            run.return_value = listing
+            get.side_effect = [{}, {"tag-style": {"shape": "full"}}]
+            self.assertRaises(RuntimeError, g.sync_colors, "pve")
+            self.assertEqual(run.call_count, 1)
+            initial = {"tag-style": {"shape": "full"}}
+            expected = ";".join(ip + ":" + g.COLOR for ip in sorted([IP, NEXT]))
+            saved = {"tag-style": {"shape": "full", "color-map": expected}}
+            get.side_effect = [initial, initial, saved, saved]
+            g.sync_colors("pve")
+            run.assert_called_with("/usr/bin/pvesh", "set", "/cluster/options", "--tag-style",
+                                   "shape=full,color-map=" + expected)
+            run.reset_mock()
+            g.sync_colors("pve")
+            self.assertEqual(run.call_count, 1)
 
 
 if __name__ == "__main__":
