@@ -4,7 +4,7 @@ An independently maintained downstream of Proxmox Community Scripts. We keep the
 
 ## Test branch · PVE LXC & VM IP Tags
 
-[Preview full IPv4 tags on the Proxmox node](docs/ip-tags.md). The optional local timer tracks address changes every five minutes. Only tags added by the tool are eligible for removal. The signed release below is unchanged.
+[Preview full IPv4 tags on the Proxmox node](docs/ip-tags.md). The optional local timer tracks address changes every five minutes. Managed IP tags use yellow with black text across the datacenter. Only tags added by the tool are eligible for removal. The signed release below is unchanged.
 
 ## v0.5.0 · Graphical installs and maintenance
 
