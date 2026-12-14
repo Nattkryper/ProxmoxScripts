@@ -4,6 +4,32 @@ An independently maintained downstream of Proxmox Community Scripts. We keep the
 
 **Lab branch** · The [Intel NIC offloading tool](docs/intel-nic.md) and [nine-app update menu](updates/README.md) are experimental. The signed command below still installs v0.2.0.
 
+## Graphical pxs1 · test branch
+
+Run this once as root in the Proxmox node's Bash shell to test the launcher over the permanent text launcher. It checks the new file, refuses unrelated files, verifies the current signed release and replaces only /usr/local/bin/pxs1. No reboot is required.
+
+```bash
+(
+  set -e
+  cd /usr/local/bin
+  f=$(mktemp .pxs1.XXXXXXXX)
+  trap 'rm -f "$f"' EXIT
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/9b807b764f95b0ee0072483f0c49e82e19ab2633/pxs1 -o "$f"
+  echo "1eb8cbc0f5eb384a53a57b2c05c08cda42af1216a040ebe044aac367b06628d2  $f" | sha256sum -c -
+  if [[ -e pxs1 || -L pxs1 ]]; then
+    [[ -f pxs1 && ! -L pxs1 ]] || exit 1
+    cmp -s "$f" pxs1 || echo "92beb43d3aa9c48a82657df2b7b659c93af596d14101ac521d957e39bf8b2974  pxs1" | sha256sum -c -
+  fi
+  chmod 700 "$f"
+  "./$f" verify
+  mv -fT "$f" pxs1
+)
+```
+
+Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Look for **Dystem's Proxmox Scripts** on the blue verification screen and the main menu. Use the arrow keys and Enter to select, or Esc to exit. The signed verifier still asks for confirmation in the terminal. Cancel there to test without creating a guest. Smaller terminals or missing whiptail use the original text menu. Direct commands and the local rollback record are unchanged.
+
+Only signed entries appear. The current v0.2.0 installers have their original titles. This branch's installer branding and optional Intel host tool require a future approved release. To undo the menu change, verify the installed launcher matches the new checksum above and use the original setup below, substituting that checksum for the previous fixed launcher's 4452832d… checksum in the existing-file check.
+
 ## v0.2.0 · Signed fresh installs
 
 Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
