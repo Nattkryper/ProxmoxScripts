@@ -2,6 +2,14 @@
 
 This is a Proxmox **host** workaround. Leave working NICs alone. Changing offloads can interrupt management, cluster, storage and guest traffic and increase CPU use. A saved flag state cannot guarantee recovery from a device hang. Test only on an isolated spare node with independent console access and a known recovery plan. No hardware test or production approval has been recorded.
 
+## Graphical test branch
+
+Upgrade the node launcher using the [graphical setup](../README.md#graphical-pxs1-and-update--test-branch). Open `pxs1` and scroll to **10 · Intel e1000e NIC Offloading Fix**. The lab shortcut is available alongside signed v0.2.0 only. Later releases use their own signed inventories. The text menu and `pxs1 list` show release entries only.
+
+Selection fetches only the Python tool and detached signature from this repository at `37c55b1aee80056038923d6cedd66276466069d3`. The launcher checks SHA-256 `6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f` and the pinned owner key under SSH namespace `proxmoxscripts-nic-lab` before executing the preview. Failure stops execution. No upstream fallback. This signature covers the lab backend only. Setup and the launcher use checksum pins.
+
+Read the preview, then choose Back to leave the checklist without changes. Trial and restore require at least 78 columns. All interfaces start unchecked. Each selected interface is checked against its original driver, PCI address and MAC before confirmation. Offline tests cover menu routing, cancellation, invalid selections and digest and signature rejection. Live graphical and rollback tests remain pending.
+
 ## Preview
 
 On the Proxmox node run the verified tools/pve/nic-offloading.py with /usr/bin/python3 -I and --check. The default is also check-only. It reads local PCI identity, interface address, speed, saved-state presence and ethtool -k. No service creation, package installation, driver reload, network restart or packet probes. The MAC stays local. Redact it before sharing output. A GitHub download of the test file separately discloses normal request metadata to GitHub.

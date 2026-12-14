@@ -13,15 +13,15 @@ Run this once in the node's root Bash shell for pxs1. Run it separately inside e
   set -e
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/3a1b81dfcd7dfe46ce97a4f303cbe22178a3c401/tools/setup-graphical.sh -o "$f"
-  echo "c1d22f2ff4e2bdf65874fbd801ed80b568abf39ece777fd2d2873c8fea4ec657  $f" | sha256sum -c -
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/fd02af983c8f24b6b85c1936cf71d422c7715aec/tools/setup-graphical.sh -o "$f"
+  echo "8586ee9a9c279332e10f8bf978a80cee5fda4acd668f50dcb9b16c5c4eda2182  $f" | sha256sum -c -
   /bin/bash -p "$f"
 )
 ```
 
 Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Choose an item with the arrow keys and Enter. The blue confirmation defaults to Back. Start re-verifies the pinned kit, checks that the chosen entry belongs to the signed inventory and runs the verified installer. Direct application commands also use the confirmation. Small terminals and missing whiptail retain the signed text interface. The signed verifier and local rollback record are unchanged.
 
-Inside a test guest run `update` and choose option 2. See [guest update behavior](updates/README.md). The setup uses unsigned, checksum-pinned lab UI files. Only signed installer entries appear in pxs1. The v0.2.0 installers retain their own titles and console output. This branch's installer branding, default guest provisioning and optional Intel tool require a future approved release. The host setup accepts the previous permanent text and graphical launchers. To return to the permanent text launcher, independently verify the installed lab launcher matches SHA-256 f4be410cd4c7c141b5f6198dc074ed8b5b97f2aaaa5716b33db9f134c4fdd372 and use that hash in the existing-file check in the original setup below.
+Inside a test guest run `update` and choose option 2. See [guest update behavior](updates/README.md). The setup uses unsigned, checksum-pinned lab UI files. The graphical v0.2.0 menu adds **10 · Intel e1000e NIC Offloading Fix** as a separately signed host lab tool. Open it for a read-only preview. Leave healthy NICs unchanged. See [trial precautions](docs/intel-nic.md). The v0.2.0 installers retain their own titles and console output. This branch's installer branding, default guest provisioning and production inclusion of the Intel tool require a future approved release. The host setup accepts the previous permanent text and graphical launchers. To return to the permanent text launcher, independently verify the installed lab launcher matches SHA-256 e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b and use that hash in the existing-file check in the original setup below.
 
 ## v0.2.0 · Signed fresh installs
 
