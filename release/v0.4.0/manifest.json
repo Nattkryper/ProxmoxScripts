@@ -1,0 +1,66 @@
+{
+  "project": "Nattkryper/ProxmoxScripts",
+  "version": "v0.4.0",
+  "channel": "install-tested",
+  "authorization": "requires detached owner signature",
+  "source_commit": "03a58798d9cc7afe526c58ace9582e1f7419a3f3",
+  "candidate_id": "ebb9a105a4da2d1284272705466e2ec8d3d2ac9d8c62b098fa0c9a525b499d11",
+  "bundle_sha256": "933cbe903d1a60e00b03fc305b656621b2953dc8df0c90bc44f9e3e9c7b4c5f5",
+  "upstream": {
+    "https://github.com/community-scripts/ProxmoxVE": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "https://github.com/community-scripts/core": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854"
+  },
+  "sha256": {
+    "upstream/manifest.json": "a1a12f01ba87af3cdb694bf66be47cc400a0a65b4091c76cd993b9eff15687f6",
+    "upstream/files.json": "80f8fbb266373131e77b9fbe3957a2374e887d2b29d7676a784d0cd083a5f5b3",
+    "upstream/expansion.json": "798aa7ff7f2d93b19336c5d65484a3d05e96a7e1f6cc46852aa33cb41d07f938",
+    "NOTICE.md": "b12829d934357e0fd16271711e2c8ec46608d491f2a5bc48c2dbe6eb715d0318",
+    "policy/artifacts.lock": "1bf0081200f78f6caf0e48dc669c644b6b1b859945230de8ebb95af28114f326",
+    "policy/applications.tsv": "6637c77fab017fc611be763339cb2b20ff642c2eb3fbdce91939a71197ce6569",
+    "policy/execution.tsv": "612321b67c7307f234fc81d67288b2a830445f913164d56e3e5c4dcfa93d9e64",
+    "tools/verify_release.py": "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f",
+    "upstream/four-lxcs.json": "c32c9ab62ada8c735bcb38c727596cf9c7304786e4ea4f2cad30baa9157247aa",
+    "pxs1": "e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b",
+    "tools/setup-graphical.sh": "4cb308174607ca6df09d3486341e6a0cdc7c760d58d10589c3c7e24460111a11",
+    "updates/guest.py": "9ba4c554d3fc1f23b22625205a22e0d4ccb6ce6f8f3da3cf10da6c372e5c1ac6",
+    "tools/pve/nic-offloading-fix.sh": "41902a92e45ae1fe907e75b9fb44d45dfa951e454278e6fd99e462082a67a60a",
+    "tools/pve/nic-offloading.py": "6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f"
+  },
+  "apps": [
+    "adguard",
+    "docker",
+    "haos",
+    "vaultwarden",
+    "nginxproxymanager",
+    "mqtt",
+    "zigbee2mqtt",
+    "jellyfin",
+    "calibre-web-automated",
+    "nic-offloading-fix"
+  ],
+  "scope": "Nine fresh installers and maintenance menus, graphical launcher and optional experimental Intel NIC tool. AdGuard patch updates within the same major.minor may use its pinned publisher key after catalog verification. Nginx Proxy Manager, Debian Zigbee2MQTT and Calibre-Web-Automated require signed migration approval. No unattended changes.",
+  "evidence": {
+    "owner_reports": [
+      "Fresh installs on earlier builds across all nine apps",
+      "All nine v0.3.0 lab paths reported working. Individual upgrade and variant details unspecified.",
+      "Graphical launcher and separate Intel NIC lab entry worked. No confirmation of changing hardware settings.",
+      "All four updater tests on c16c752 reported working. No specific version migration, guest variant or recovery test reported."
+    ],
+    "automation": "42 Bash syntax checks, 37 URL locks, policy and mock checks. ShellCheck 0 errors and 175 inherited warnings. 68 launcher, guest, Vaultwarden and NIC tests passed. Live publisher lookups with simulated guest versions matched all four baselines.",
+    "unverified": [
+      "Exact combined signed build on Proxmox, including the integrated NIC preview",
+      "NIC changes, persistence and rollback on hardware",
+      "Every OS and architecture variant, reboot, application migrations, recovery and traffic audit"
+    ]
+  },
+  "advisories": [
+    "Original payload retains lab warnings. Docker login defaults may expose root access. Isolate the host and restrict the management network.",
+    "Replace localhost TLS before Vaultwarden use. Restrict port 81 and claim the first proxy admin immediately. Review DNS plugins before use.",
+    "Use a private MQTT network. Port 1883 is unencrypted. Pass through only the required coordinator to Zigbee2MQTT.",
+    "Change Calibre-Web-Automated default credentials immediately. Imports delete staged files. Claim Jellyfin privately.",
+    "Back up before installing. No automatic rollback. Check withdrawals independently.",
+    "Use independent console access for NIC changes. Networking can drop and rollback is best effort. Leave healthy interfaces alone.",
+    "Existing guests need separate setup. Some application upgrades require a separately signed approval. Back up first.",
+    "AdGuard requires gpgv and its installed detached signature. No catalog migrations approved. Existing guest menus need separate setup."
+  ]
+}

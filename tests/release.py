@@ -30,9 +30,10 @@ def check(kit, signed):
         # the current lab registry. Never execute files from the extracted tree.
         ref = {"v0.1.0": "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3",
                "v0.2.0": "335d3b63c725c4e3e1ee8f32d44546049624540d",
-               "v0.3.0": "7eacd28844bfac77813c3a0676c95e09b54ac56e"}[kit.name]
+               "v0.3.0": "7eacd28844bfac77813c3a0676c95e09b54ac56e",
+               "v0.4.0": "03a58798d9cc7afe526c58ace9582e1f7419a3f3"}[kit.name]
         added = bundle.ADDED.copy()
-        if kit.name != "v0.3.0":
+        if kit.name in ("v0.1.0", "v0.2.0"):
             added -= {"updates/guest.py"}
         if kit.name == "v0.1.0":
             added -= {"upstream/four-lxcs.json"}
@@ -105,6 +106,8 @@ def check_catalog(kit):
 if __name__ == "__main__":
     check(ROOT / "release/v0.1.0", True)
     check(ROOT / "release/v0.2.0", True)
-    check(ROOT / "release/v0.3.0", sys.argv[1:] != ["--before-signing"])
+    check(ROOT / "release/v0.3.0", True)
+    check_catalog(ROOT / "release/v0.3.0")
+    check(ROOT / "release/v0.4.0", sys.argv[1:] != ["--before-signing"])
     if sys.argv[1:] != ["--before-signing"]:
-        check_catalog(ROOT / "release/v0.3.0")
+        check_catalog(ROOT / "release/v0.4.0")

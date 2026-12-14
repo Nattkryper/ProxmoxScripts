@@ -3,9 +3,9 @@
 param([switch]$CheckOnly)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$dir = Join-Path $root "release\v0.3.0"
+$dir = Join-Path $root "release\v0.4.0"
 $file = Join-Path $dir "updates.json"
-$expected = "13c103ba2e22694418378a6d6cea76c359a5bf31577f2b9ff8b5a12138cd76ac"
+$expected = "54c7504227ba8c5852319a2a7af539951ab8508be5a4e9843d6d9491c4088160"
 function Assert-ReleaseDigest([string]$Path, [string]$Hash) {
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Hash) {
         throw "Wrong SHA-256 for $Path"
@@ -18,7 +18,7 @@ $key = Join-Path $keyDir "proxmoxscripts-release-sk"
 $signers = Join-Path $dir "allowed_signers"
 $sig = "$file.sig"
 Write-Host "Update catalog SHA-256 $expected"
-Write-Host "Empty catalog. No application migrations are approved."
+Write-Host "Empty catalog. No catalog migrations. Publisher-signed AdGuard patches have a separate policy."
 Assert-ReleaseDigest $signers "8bee95897506aac28de59776ec93573853232b51c97f46c20d06d4867492d0cb"
 if (!(Test-Path -LiteralPath $key)) { throw "Original YubiKey handle missing. Do not enroll a replacement." }
 $pub = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
@@ -27,7 +27,7 @@ if ((Get-Content -LiteralPath $signers -Raw).Trim() -cne "Nattkryper/ProxmoxScri
 }
 if ($CheckOnly) { return }
 Get-Content -LiteralPath $file
-if ((Read-Host "Type v0.3.0 to approve the empty update catalog only and sign with your YubiKey") -cne 'v0.3.0') {
+if ((Read-Host "Type v0.4.0 to approve the empty update catalog only and sign with your YubiKey") -cne 'v0.4.0') {
     throw "Cancelled"
 }
 & $ssh -lf "$key.pub"
@@ -41,4 +41,4 @@ Assert-ReleaseDigest $file $expected
 $verifyArgs = "-Y verify -f ""$signers"" -I Nattkryper/ProxmoxScripts -n proxmoxscripts-updates-v1 -s ""$sig"""
 $process = Start-Process -FilePath $ssh -ArgumentList $verifyArgs -RedirectStandardInput $file -WindowStyle Hidden -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Signature verification failed" }
-Write-Host "Signed and verified v0.3.0 catalog locally. No files have been published."
+Write-Host "Signed and verified v0.4.0 catalog locally. No files have been published."

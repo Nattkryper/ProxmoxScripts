@@ -3,9 +3,9 @@
 param([switch]$CheckOnly)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$dir = Join-Path $root "release\v0.3.0"
+$dir = Join-Path $root "release\v0.4.0"
 $file = Join-Path $dir "manifest.json"
-$expected = "fa3349b47a7476e5760ea427c064273b692613984a027f0cbf11ee6c610f08ff"
+$expected = "157f7de2a70db7f555822963ef6e5856231096cfa8cf8f88c5c3127cbf8d5be8"
 function Assert-ReleaseDigest([string]$Path, [string]$Hash) {
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Hash) {
         throw "Wrong SHA-256 for $Path"
@@ -32,9 +32,11 @@ $pub = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
 if ((Get-Content -LiteralPath $signers -Raw).Trim() -cne "Nattkryper/ProxmoxScripts $pub") {
     throw "Wrong release signing key"
 }
+$catalog = Join-Path $PSScriptRoot "sign-catalog.ps1"
+& $catalog -CheckOnly
 if ($CheckOnly) { return }
 Get-Content -LiteralPath $file
-if ((Read-Host "Type v0.3.0 to approve this exact release scope and test evidence and sign with your YubiKey") -cne 'v0.3.0') {
+if ((Read-Host "Type v0.4.0 to approve this exact release scope and test evidence and sign with your YubiKey") -cne 'v0.4.0') {
     throw "Cancelled"
 }
 & $ssh -lf "$key.pub"
@@ -48,4 +50,6 @@ Assert-ReleaseDigest $file $expected
 $verifyArgs = "-Y verify -f ""$signers"" -I Nattkryper/ProxmoxScripts -n proxmoxscripts-release -s ""$sig"""
 $process = Start-Process -FilePath $ssh -ArgumentList $verifyArgs -RedirectStandardInput $file -WindowStyle Hidden -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Signature verification failed" }
-Write-Host "Signed and verified v0.3.0 locally. No files have been published."
+Write-Host "Release signature verified. Next, approve the separate update catalog."
+& $catalog
+Write-Host "Signed and verified both v0.4.0 files locally. No files have been published."
