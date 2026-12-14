@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 (( EUID == 0 )) || { echo 'Run as root.' >&2; exit 77; }
-base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/c16c752402ee06f70db9403a3f71856e1d64e916
+base=https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/4acfb63855858e22523583f9e1ea2a2cb5791344
 if command -v pveversion >/dev/null && command -v qm >/dev/null; then
   file=pxs1
   sha=e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b
@@ -21,7 +21,7 @@ if command -v pveversion >/dev/null && command -v qm >/dev/null; then
 elif [[ -f /usr/bin/update ]] && grep -Eq '^exec /bin/bash -p /opt/proxmoxscripts/[0-9a-f]{64}/pilot\.sh [0-9a-f]{64} update-[a-z0-9-]+$' /usr/bin/update ||
      [[ -f /etc/apt/sources.list.d/docker.sources && -f /etc/docker/daemon.json ]]; then
   file=updates/guest.py
-  sha=9ba4c554d3fc1f23b22625205a22e0d4ccb6ce6f8f3da3cf10da6c372e5c1ac6
+  sha=5be71a92224069832af25665674d8c85df0111f3de79cc28af8589c719566e01
   tmp=$(mktemp /tmp/pxs-ui.XXXXXXXX)
 else
   echo "Expected a Proxmox node or a supported ProxmoxScripts guest." >&2
@@ -65,5 +65,5 @@ if [[ $file == pxs1 ]]; then
   echo 'Verified the signed release. Run pxs1 to open the menu.'
 else
   /usr/bin/python3 -I "$tmp" --install
-  echo 'Run update to open the menu.'
+  echo 'Open a new root shell. Run update --verify to check the signed release, then update for the menu.'
 fi
