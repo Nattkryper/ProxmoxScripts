@@ -33,7 +33,8 @@ def check(kit, signed):
                "v0.3.0": "7eacd28844bfac77813c3a0676c95e09b54ac56e",
                "v0.4.0": "03a58798d9cc7afe526c58ace9582e1f7419a3f3",
                "v0.5.0": "89f9a6b5de2bf3e11e98bf18500a4a5c219da0d6",
-               "v0.6.0": "bb57fd711775718dd2c30b013e8cee1eb65e17f2"}[kit.name]
+               "v0.6.0": "bb57fd711775718dd2c30b013e8cee1eb65e17f2",
+               "v0.7.0": "90d6901f4fe01711aba663243ce95158ea59236b"}[kit.name]
         added = bundle.ADDED.copy()
         if kit.name in ("v0.1.0", "v0.2.0"):
             added -= {"updates/guest.py"}
@@ -57,11 +58,11 @@ def check(kit, signed):
             assert vr.digest(((ROOT if path == "tools/verify_release.py" else source) / path).read_bytes()) == digest
         data = output.read_bytes()
         assert vr.unpack(data, identity, folder / "contents") == meta["apps"]
-        if kit.name == "v0.6.0":
+        if kit.name in ("v0.6.0", "v0.7.0"):
             assert len(meta["apps"]) == 11 and meta["apps"][-1] == "add-iptag"
             for path in ("tools/pve/add-iptag.sh", "tools/pve/add-iptag.py"):
                 assert vr.digest((folder / "contents" / path).read_bytes()) == meta["sha256"][path]
-        if kit.name in ("v0.5.0", "v0.6.0"):
+        if kit.name in ("v0.5.0", "v0.6.0", "v0.7.0"):
             payload = folder / "contents"
             assert vr.digest((payload / "updates/guest.py").read_bytes()) == meta["sha256"]["updates/guest.py"]
             assert '--latest "$@"' in (payload / "updates/guest.py").read_text(encoding="utf8")
@@ -127,6 +128,8 @@ if __name__ == "__main__":
     check_catalog(ROOT / "release/v0.4.0")
     check(ROOT / "release/v0.5.0", True)
     check_catalog(ROOT / "release/v0.5.0")
-    check(ROOT / "release/v0.6.0", sys.argv[1:] != ["--before-signing"])
+    check(ROOT / "release/v0.6.0", True)
+    check_catalog(ROOT / "release/v0.6.0")
+    check(ROOT / "release/v0.7.0", sys.argv[1:] != ["--before-signing"])
     if sys.argv[1:] != ["--before-signing"]:
-        check_catalog(ROOT / "release/v0.6.0")
+        check_catalog(ROOT / "release/v0.7.0")
