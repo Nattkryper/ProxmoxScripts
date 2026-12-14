@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Root-owned launcher. GitHub selects a candidate, the local key authorizes it."""
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -17,6 +18,83 @@ RAW = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags"
 STATE = Path("/var/lib/pxs1")
 FLOOR = ("v0.1.0", "87c00d7524c6ca165f8127c10432a70cc78f0be6b4b493d32f033a5bf347cb18")
 VERIFIER = "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f"
+
+
+BRAND = "Dystem's Proxmox Scripts"
+LABELS = {
+    "adguard": ("AdGuard Home", "LXC"),
+    "docker": ("Docker Engine", "VM"),
+    "haos": ("Home Assistant OS", "VM"),
+    "vaultwarden": ("Vaultwarden", "LXC"),
+    "nginxproxymanager": ("Nginx Proxy Manager", "LXC"),
+    "mqtt": ("Mosquitto MQTT", "LXC"),
+    "zigbee2mqtt": ("Zigbee2MQTT", "LXC"),
+    "jellyfin": ("Jellyfin", "LXC"),
+    "calibre-web-automated": ("Calibre-Web-Automated", "LXC"),
+    "nic-offloading-fix": ("Intel e1000e NIC Offloading Fix", "Host tool"),
+}
+
+
+def dialog(title):
+    return ["/usr/bin/whiptail", "--backtitle", BRAND, "--title", title, "--clear"]
+
+
+def colors():
+    return dict(os.environ, NEWT_COLORS="root=white,blue\nroottext=white,blue")
+
+
+def graphical(mode):
+    if (mode != "menu" or not sys.stdin.isatty() or not sys.stdout.isatty()
+            or os.environ.get("TERM", "dumb") in ("", "dumb")
+            or not os.access("/usr/bin/whiptail", os.X_OK)):
+        return False
+    size = os.get_terminal_size()
+    return size.columns >= 64 and size.lines >= 18
+
+
+@contextmanager
+def loading(enabled):
+    if not enabled:
+        yield None
+        return
+    cmd = dialog("Release verification") + ["--gauge", "Looking up the latest release...", "8", "60", "0"]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True, env=colors()) as gauge:
+        def progress(percent, message):
+            gauge.stdin.write(f"XXX\n{percent}\n{message}\nXXX\n")
+            gauge.stdin.flush()
+        try:
+            yield progress
+        finally:
+            gauge.stdin.close()
+        require(gauge.wait() == 0, "Verification screen closed")
+
+
+def choose(work, command, size):
+    # Only display entries authenticated by prepare() and the pinned verifier.
+    tag, digest = command[-2:]
+    raw = (work / "manifest.json").read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, "Manifest changed after verification")
+    apps = json.loads(raw)["apps"]
+    require(isinstance(apps, list) and apps and all(isinstance(app, str) and
+            re.fullmatch("[a-z][a-z0-9-]*", app) for app in apps) and len(set(apps)) == len(apps),
+            "Invalid signed menu")
+    require(size.columns >= 64 and size.lines >= 18, "Terminal resized. Reopen pxs1.")
+    height = min(len(apps), size.lines - 12)
+    cmd = dialog(f"Main menu  |  {tag}") + [
+        "--ok-button", "Select", "--cancel-button", "Exit", "--menu",
+        "Choose an item. Use the arrow keys and Enter.",
+        str(height + 9), str(min(72, size.columns - 4)), str(height)]
+    choices = {}
+    for number, app in enumerate(apps, 1):
+        name, kind = LABELS.get(app, (app, ""))
+        choices[str(number)] = app
+        cmd.extend([str(number), f"{name:<33}  {kind}".rstrip()])
+    result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=colors())
+    if result.returncode == 1 or (result.returncode == 255 and not result.stderr):
+        return None
+    answer = result.stderr.rstrip("\r\n")
+    require(result.returncode == 0 and answer in choices, "Invalid menu response")
+    return choices[answer]
 
 
 def require(ok, message):
@@ -57,7 +135,7 @@ def discover(work):
     return tag
 
 
-def authenticate(work, tag, previous):
+def authenticate(work, tag, previous, progress=None):
     base = f"{RAW}/{tag}/release/{tag}"
     manifest = work / "manifest.json"
     sig = work / "manifest.json.sig"
@@ -78,16 +156,20 @@ def authenticate(work, tag, previous):
             "Wrong release project, version or approval scope")
     require(meta["sha256"]["tools/verify_release.py"] == VERIFIER,
             "Verifier changed. A separately approved launcher upgrade is required.")
+    if progress:
+        progress(45, "Owner signature verified. Checking the verifier...")
     verifier = work / "verify_release.py"
     fetch(f"{RAW}/{tag}/tools/verify_release.py", verifier, 131072)
     require(hashlib.sha256(verifier.read_bytes()).hexdigest() == VERIFIER, "Modified verifier")
+    if progress:
+        progress(60, "Downloading and checking the signed bundle...")
     archive = work / "bundle.tar"
     fetch(base + "/bundle.tar", archive, 64 * 1024 * 1024)
     require(hashlib.sha256(archive.read_bytes()).hexdigest() == meta["bundle_sha256"], "Modified bundle")
     return digest, [sys.executable, "-I", str(verifier), str(work), str(signers), tag, digest]
 
 
-def prepare(work, state, mode="verify"):
+def prepare(work, state, mode="verify", progress=None):
     record = state / "highest"
     previous = FLOOR
     if record.is_symlink():
@@ -96,8 +178,13 @@ def prepare(work, state, mode="verify"):
         previous = record.read_text(encoding="ascii").split()
         check_floor(*previous, FLOOR)
     tag = discover(work)
-    digest, command = authenticate(work, tag, previous)
-    print(f"ProxmoxScripts {tag} | Signed fresh installs", flush=True)
+    if progress:
+        progress(20, f"Checking the {tag} manifest and owner signature...")
+    digest, command = authenticate(work, tag, previous, progress)
+    if progress:
+        progress(85, "Verifying the installer files...")
+    else:
+        print(f"ProxmoxScripts {tag} | Signed fresh installs", flush=True)
     # Only advance after signature, archive, full inventory and local pilot checks.
     subprocess.run(command + ["verify"], check=True,
                    stdout=None if mode == "verify" else subprocess.DEVNULL)
@@ -107,7 +194,17 @@ def prepare(work, state, mode="verify"):
             pending.flush()
             os.fsync(pending.fileno())
         os.replace(pending.name, record)
+    if progress:
+        progress(100, f"Verified {tag}")
     return command
+
+
+def launch(work, mode, graphical_menu, command):
+    if graphical_menu:
+        mode = choose(work, command, os.get_terminal_size())
+    if mode and mode != "verify":
+        # The signed verifier still checks membership and asks for explicit confirmation.
+        subprocess.run(command + [mode], check=True)
 
 
 def main():
@@ -124,15 +221,17 @@ def main():
             "Expected a private root-owned /var/lib/pxs1")
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
         # Serialize discovery and promotion, then keep this run on its verified kit.
-        fd = os.open(STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            command = prepare(Path(folder), STATE, mode)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        if mode != "verify":
-            subprocess.run(command + [mode], check=True)
+        work = Path(folder)
+        show = graphical(mode)
+        with loading(show) as progress:
+            fd = os.open(STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                command = prepare(work, STATE, mode, progress)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        launch(work, mode, show, command)
 
 
 if __name__ == "__main__":

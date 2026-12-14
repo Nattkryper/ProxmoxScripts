@@ -2,6 +2,9 @@
 # The invoking launcher has authenticated SHA256SUMS against the expected ID.
 [[ ${PXS_ID:-} =~ ^[0-9a-f]{64}$ && ${PXS_ROOT:-} == /* ]] || exit 115
 readonly PXS_ID PXS_ROOT
+# Read by the installer dialogs sourced after this loader.
+# shellcheck disable=SC2034
+readonly PXS_BACKTITLE="Dystem's Proxmox Scripts"
 export COMMUNITY_SCRIPTS_ROOT="$PXS_ROOT"
 export COMMUNITY_SCRIPTS_CORE_DIR="$PXS_ROOT/vendor/core"
 

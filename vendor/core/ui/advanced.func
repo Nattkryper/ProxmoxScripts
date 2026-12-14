@@ -179,7 +179,7 @@ advanced_settings() {
         priv_label="Privileged (app default)"
       }
 
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CONTAINER TYPE" \
         --ok-button "Next" --cancel-button "Exit" \
         --radiolist "\nChoose container type:\n\nUse SPACE to select, ENTER to confirm." 14 58 2 \
@@ -197,7 +197,7 @@ advanced_settings() {
     # STEP 2: Root Password
     # ═══════════════════════════════════════════════════════════════════════════
     2)
-      if PW1=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if PW1=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "ROOT PASSWORD" \
         --ok-button "Next" --cancel-button "Back" \
         --passwordbox "\nSet Root Password (needed for root ssh access)\n\nLeave blank for automatic login (no password)" 12 58 \
@@ -222,7 +222,7 @@ advanced_settings() {
             continue
           fi
           # Verify password
-          if PW2=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+          if PW2=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
             --title "PASSWORD VERIFICATION" \
             --ok-button "Confirm" --cancel-button "Back" \
             --passwordbox "\nVerify Root Password" 10 58 \
@@ -258,7 +258,7 @@ advanced_settings() {
     3)
       local id_dialog_title="CONTAINER ID"
       declare -f lxc_backend_uses_named_containers &>/dev/null && id_dialog_title="CONTAINER NAME"
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "$id_dialog_title" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet ${id_dialog_title}" 10 58 "$_ct_id" \
@@ -268,14 +268,14 @@ advanced_settings() {
         # Validate that ID is numeric (Proxmox) unless backend uses names (Incus)
         if ! declare -f lxc_backend_uses_named_containers &>/dev/null; then
           if ! [[ "$input_id" =~ ^[1-9][0-9]{2,8}$ ]]; then
-            whiptail --backtitle "Proxmox VE Helper Scripts" --title "Invalid ID" --msgbox "Container ID must be a number from 100 up, without leading zeros." 8 58
+            whiptail --backtitle "${PXS_BACKTITLE}" --title "Invalid ID" --msgbox "Container ID must be a number from 100 up, without leading zeros." 8 58
             continue
           fi
         fi
 
         # Check if ID is already in use
         if ! validate_container_id "$input_id"; then
-          if whiptail --backtitle "Proxmox VE Helper Scripts" --title "ID Already In Use" \
+          if whiptail --backtitle "${PXS_BACKTITLE}" --title "ID Already In Use" \
             --yesno "Container/VM ID $input_id is already in use.\n\nWould you like to use the next available ID ($(get_valid_container_id "$input_id"))?" 10 58; then
             _ct_id=$(get_valid_container_id "$input_id")
           else
@@ -294,7 +294,7 @@ advanced_settings() {
     # STEP 4: Hostname
     # ═══════════════════════════════════════════════════════════════════════════
     4)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "HOSTNAME" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Hostname (or FQDN, e.g. host.example.com)" 10 58 "$_hostname" \
@@ -317,7 +317,7 @@ advanced_settings() {
     # STEP 5: Disk Size
     # ═══════════════════════════════════════════════════════════════════════════
     5)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "DISK SIZE" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Disk Size in GB" 10 58 "$_disk_size" \
@@ -338,7 +338,7 @@ advanced_settings() {
     # STEP 6: CPU Cores
     # ═══════════════════════════════════════════════════════════════════════════
     6)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CPU CORES" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nAllocate CPU Cores" 10 58 "$_core_count" \
@@ -359,7 +359,7 @@ advanced_settings() {
     # STEP 7: RAM Size
     # ═══════════════════════════════════════════════════════════════════════════
     7)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "RAM SIZE" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nAllocate RAM in MiB" 10 58 "$_ram_size" \
@@ -394,7 +394,7 @@ advanced_settings() {
           exit 116
         fi
       else
-        if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+        if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
           --title "NETWORK BRIDGE" \
           --ok-button "Next" --cancel-button "Back" \
           --menu "\nSelect network bridge:" 16 58 6 \
@@ -430,7 +430,7 @@ advanced_settings() {
     # STEP 9: IPv4 Configuration
     # ═══════════════════════════════════════════════════════════════════════════
     9)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "IPv4 CONFIGURATION" \
         --ok-button "Next" --cancel-button "Back" \
         --menu "\nSelect IPv4 Address Assignment:" 16 65 3 \
@@ -442,7 +442,7 @@ advanced_settings() {
         if [[ "$result" == "static" ]]; then
           # Get static IP
           local static_ip
-          if static_ip=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+          if static_ip=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
             --title "STATIC IPv4 ADDRESS" \
             --ok-button "Next" --cancel-button "Back" \
             --inputbox "\nEnter Static IPv4 CIDR Address\n(e.g. 192.168.1.100/24)" 12 58 "" \
@@ -450,7 +450,7 @@ advanced_settings() {
             if validate_ip_address "$static_ip"; then
               # Get gateway
               local gateway_ip
-              if gateway_ip=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+              if gateway_ip=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
                 --title "GATEWAY IP" \
                 --ok-button "Next" --cancel-button "Back" \
                 --inputbox "\nEnter Gateway IP address" 10 58 "" \
@@ -475,7 +475,7 @@ advanced_settings() {
         elif [[ "$result" == "range" ]]; then
           # IP Range Scan
           local ip_range
-          if ip_range=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+          if ip_range=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
             --title "IP RANGE SCAN" \
             --ok-button "Scan" --cancel-button "Back" \
             --inputbox "\nEnter IP range to scan for free address\n(e.g. 192.168.1.100/24-192.168.1.200/24)" 12 65 "" \
@@ -488,7 +488,7 @@ advanced_settings() {
               if resolve_ip_from_range "$ip_range"; then
                 # Get gateway
                 local gateway_ip
-                if gateway_ip=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+                if gateway_ip=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
                   --title "GATEWAY IP" \
                   --ok-button "Next" --cancel-button "Back" \
                   --inputbox "\nFound free IP: $NET_RESOLVED\n\nEnter Gateway IP address" 12 58 "" \
@@ -527,7 +527,7 @@ advanced_settings() {
     # STEP 10: IPv6 Configuration
     # ═══════════════════════════════════════════════════════════════════════════
     10)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "IPv6 CONFIGURATION" \
         --ok-button "Next" --cancel-button "Back" \
         --menu "\nSelect IPv6 Address Management:" 16 70 5 \
@@ -542,7 +542,7 @@ advanced_settings() {
         case "$result" in
         static)
           local ipv6_addr
-          if ipv6_addr=$(whiptail --backtitle "Proxmox VE Helper Scripts" \
+          if ipv6_addr=$(whiptail --backtitle "${PXS_BACKTITLE}" \
             --title "STATIC IPv6 ADDRESS" \
             --inputbox "\nEnter IPv6 CIDR address\n(e.g. 2001:db8::1/64)" 12 58 "" \
             3>&1 1>&2 2>&3); then
@@ -552,7 +552,7 @@ advanced_settings() {
               local ipv6_gw_valid=false
               while [[ "$ipv6_gw_valid" == "false" ]]; do
                 local ipv6_gw
-                ipv6_gw=$(whiptail --backtitle "Proxmox VE Helper Scripts" \
+                ipv6_gw=$(whiptail --backtitle "${PXS_BACKTITLE}" \
                   --title "IPv6 GATEWAY" \
                   --inputbox "\nEnter IPv6 gateway (optional, leave blank for none)" 10 58 "" \
                   3>&1 1>&2 2>&3) || true
@@ -602,7 +602,7 @@ advanced_settings() {
     # STEP 11: MTU Size
     # ═══════════════════════════════════════════════════════════════════════════
     11)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "MTU SIZE" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Interface MTU Size\n(leave blank for default 1500, common values: 1500, 9000)" 12 62 "" \
@@ -622,7 +622,7 @@ advanced_settings() {
     # STEP 12: DNS Search Domain
     # ═══════════════════════════════════════════════════════════════════════════
     12)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "DNS SEARCH DOMAIN" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet DNS Search Domain\n(leave blank to use host setting)" 12 58 "" \
@@ -642,7 +642,7 @@ advanced_settings() {
     # STEP 13: DNS Server
     # ═══════════════════════════════════════════════════════════════════════════
     13)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "DNS SERVER" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet DNS Server IP\n(leave blank to use host setting)" 12 58 "" \
@@ -662,7 +662,7 @@ advanced_settings() {
     # STEP 14: MAC Address
     # ═══════════════════════════════════════════════════════════════════════════
     14)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "MAC ADDRESS" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet MAC Address\n(leave blank for auto-generated, format: XX:XX:XX:XX:XX:XX)" 12 62 "" \
@@ -682,7 +682,7 @@ advanced_settings() {
     # STEP 15: VLAN Tag
     # ═══════════════════════════════════════════════════════════════════════════
     15)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "VLAN TAG" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet VLAN Tag (1-4094)\n(leave blank for no VLAN)" 12 58 "" \
@@ -702,7 +702,7 @@ advanced_settings() {
     # STEP 16: Tags
     # ═══════════════════════════════════════════════════════════════════════════
     16)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CONTAINER TAGS" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Custom Tags (semicolon-separated)\n(alphanumeric, hyphens, underscores only)" 12 58 "$_tags" \
@@ -736,7 +736,7 @@ advanced_settings() {
       local fuse_default_flag="--defaultno"
       [[ "$_enable_fuse" == "yes" || "$_enable_fuse" == "1" ]] && fuse_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "FUSE SUPPORT" \
         --ok-button "Next" --cancel-button "Back" \
         $fuse_default_flag \
@@ -760,7 +760,7 @@ advanced_settings() {
       local tun_default_flag="--defaultno"
       [[ "$_enable_tun" == "yes" || "$_enable_tun" == "1" ]] && tun_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "TUN/TAP SUPPORT" \
         --ok-button "Next" --cancel-button "Back" \
         $tun_default_flag \
@@ -784,7 +784,7 @@ advanced_settings() {
       local nesting_default_flag=""
       [[ "$_enable_nesting" == "0" || "$_enable_nesting" == "no" ]] && nesting_default_flag="--defaultno"
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "NESTING SUPPORT" \
         --ok-button "Next" --cancel-button "Back" \
         $nesting_default_flag \
@@ -794,7 +794,7 @@ advanced_settings() {
         if [ $? -eq 1 ]; then
           _enable_nesting="0"
           if [[ "$var_os" != "alpine" ]]; then
-            whiptail --backtitle "Proxmox VE Helper Scripts" \
+            whiptail --backtitle "${PXS_BACKTITLE}" \
               --title "⚠️ NESTING WARNING" \
               --msgbox "Modern systemd-based distributions (Debian 13+, Ubuntu 24.04+, etc.) may require nesting to be enabled for proper operation.\n\nWithout nesting, the container may start in a degraded state with failing services (error 243/CREDENTIALS).\n\nIf you experience issues, enable nesting in the container options." 14 68
           fi
@@ -813,7 +813,7 @@ advanced_settings() {
       local gpu_default_flag="--defaultno"
       [[ "$_enable_gpu" == "yes" ]] && gpu_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "GPU PASSTHROUGH" \
         --ok-button "Next" --cancel-button "Back" \
         $gpu_default_flag \
@@ -843,7 +843,7 @@ advanced_settings() {
       local keyctl_default_flag="--defaultno"
       [[ "$_enable_keyctl" == "1" ]] && keyctl_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "KEYCTL SUPPORT" \
         --ok-button "Next" --cancel-button "Back" \
         $keyctl_default_flag \
@@ -867,14 +867,14 @@ advanced_settings() {
       local apt_cacher_default_flag="--defaultno"
       [[ "$_apt_cacher" == "yes" ]] && apt_cacher_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "APT CACHER PROXY" \
         --ok-button "Next" --cancel-button "Back" \
         $apt_cacher_default_flag \
         --yesno "\nUse APT Cacher-NG proxy?\n\nSpeeds up package downloads by caching them locally.\nRequires apt-cacher-ng running on your network.\n\n(App default: ${var_apt_cacher:-no})" 14 62; then
         _apt_cacher="yes"
         # Ask for IP if enabled
-        if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+        if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
           --title "APT CACHER IP" \
           --inputbox "\nEnter APT Cacher-NG IP or URL:\n(e.g. 192.168.1.10, http://host, https://host:443)" 12 62 "$_apt_cacher_ip" \
           3>&1 1>&2 2>&3); then
@@ -899,18 +899,18 @@ advanced_settings() {
       local http_proxy_default_flag="--defaultno"
       [[ -n "$_http_proxy" ]] && http_proxy_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "HTTP/HTTPS PROXY" \
         --ok-button "Next" --cancel-button "Back" \
         $http_proxy_default_flag \
         --yesno "\nUse HTTP/HTTPS proxy?\n\nRequired when internet access must go through a proxy server.\n(e.g. corporate networks)\n\n(App default: ${var_http_proxy:-none})" 14 62; then
-        if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+        if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
           --title "HTTP PROXY URL" \
           --inputbox "\nEnter HTTP proxy URL:\n(e.g. http://proxy.local:8080)" 12 62 "$_http_proxy" \
           3>&1 1>&2 2>&3); then
           _http_proxy="$result"
           local _no_proxy_default="${_http_no_proxy:-localhost,127.0.0.1,.local}"
-          if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+          if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
             --title "NO_PROXY EXCEPTIONS" \
             --inputbox "\nEnter NO_PROXY exceptions (comma-separated):\nLeave empty for defaults." 12 62 "$_no_proxy_default" \
             3>&1 1>&2 2>&3); then
@@ -950,7 +950,7 @@ advanced_settings() {
 
       local host_ca_default_flag="--defaultno"
       [[ "$_inherit_host_ca" == "yes" ]] && host_ca_default_flag=""
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "HOST CA INHERITANCE" \
         --ok-button "Next" --cancel-button "Back" \
         $host_ca_default_flag \
@@ -974,7 +974,7 @@ advanced_settings() {
       local tz_hint="$_ct_timezone"
       [[ -z "$tz_hint" ]] && tz_hint="(empty - will use host timezone)"
 
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CONTAINER TIMEZONE" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet container timezone.\n\nExamples: Europe/Berlin, America/New_York, Asia/Tokyo\n\nHost timezone: ${_host_timezone:-unknown}\n\nLeave empty to inherit from host." 16 62 "$_ct_timezone" \
@@ -999,7 +999,7 @@ advanced_settings() {
       local protect_default_flag="--defaultno"
       [[ "$_protect_ct" == "yes" || "$_protect_ct" == "1" ]] && protect_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CONTAINER PROTECTION" \
         --ok-button "Next" --cancel-button "Back" \
         $protect_default_flag \
@@ -1020,7 +1020,7 @@ advanced_settings() {
     # STEP 28: Console Mode
     # ═══════════════════════════════════════════════════════════════════════════
     28)
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CONSOLE MODE" \
         --ok-button "Next" --cancel-button "Back" \
         --default-item "${_ct_cmode:-tty}" \
@@ -1044,7 +1044,7 @@ advanced_settings() {
       local mknod_default_flag="--defaultno"
       [[ "$_enable_mknod" == "1" ]] && mknod_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "DEVICE NODE CREATION" \
         --ok-button "Next" --cancel-button "Back" \
         $mknod_default_flag \
@@ -1068,7 +1068,7 @@ advanced_settings() {
       local mount_hint=""
       [[ -n "$_mount_fs" ]] && mount_hint="$_mount_fs" || mount_hint="(none)"
 
-      if result=$(whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if result=$(whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "MOUNT FILESYSTEMS" \
         --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nAllow specific filesystem mounts.\n\nComma-separated list: nfs, cifs, fuse, ext4, etc.\nLeave empty for defaults (none).\n\nCurrent: $mount_hint" 14 62 "$_mount_fs" \
@@ -1092,7 +1092,7 @@ advanced_settings() {
       local verbose_default_flag="--defaultno"
       [[ "$_verbose" == "yes" ]] && verbose_default_flag=""
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "VERBOSE MODE" \
         $verbose_default_flag \
         --yesno "\nEnable Verbose Mode?\n\nShows detailed output during installation." 12 58; then
@@ -1153,7 +1153,7 @@ Advanced:
   Verbose: $_verbose
   Post-Install Script: ${post_install_display}${post_install_warn}"
 
-      if whiptail --backtitle "Proxmox VE Helper Scripts [Step $STEP/$MAX_STEP]" \
+      if whiptail --backtitle "${PXS_BACKTITLE} [Step $STEP/$MAX_STEP]" \
         --title "CONFIRM SETTINGS" \
         --ok-button "Create LXC" --cancel-button "Back" \
         --yesno "$summary\n\nCreate ${APP} LXC with these settings?" 32 62; then

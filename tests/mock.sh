@@ -215,6 +215,13 @@ ha_url=https://github.com/home-assistant/operating-system/releases/download/18.4
   _cs_source_func pve/vm-core.func
   trap - EXIT ERR INT TERM HUP
   load_api_functions
+  (
+    whiptail() {
+      [[ $1 == --backtitle && $2 == "Dystem's Proxmox Scripts" && $3 == --title && $4 == "SELECT OS" ]]
+    }
+    vm_dialog yesno "SELECT OS" "Continue?" 10 60 || fail installer-backtitle
+    vm_dialog menu "SELECT OS" "Select" 10 60 1 1 Debian || fail installer-menu-backtitle
+  )
   [[ -n $(get_header "Home Assistant OS") && -n $(get_header Docker) ]] || fail headers
   load_cloud_init_functions
   declare -F setup_cloud_init >/dev/null || fail cloud-init

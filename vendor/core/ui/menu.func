@@ -177,7 +177,7 @@ install_script() {
   while true; do
     if [ -z "$CHOICE" ]; then
       TMP_CHOICE=$(whiptail \
-        --backtitle "Proxmox VE Helper Scripts" \
+        --backtitle "${PXS_BACKTITLE}" \
         --title "Community-Scripts Options" \
         --ok-button "Select" --cancel-button "Exit Script" \
         --notags \
@@ -295,7 +295,7 @@ settings_menu() {
     fi
 
     local choice
-    choice=$(whiptail --backtitle "Proxmox VE Helper Scripts" \
+    choice=$(whiptail --backtitle "${PXS_BACKTITLE}" \
       --title "Community-Scripts SETTINGS Menu" \
       --ok-button "Select" --cancel-button "Exit Script" \
       --menu "\n\nChoose a settings option:\n\nUse Arrow keys to navigate, ENTER to select, TAB for buttons." 20 60 9 \
@@ -474,8 +474,8 @@ ssh_discover_default_files() {
 
 configure_ssh_settings() {
   local step_info="${1:-}"
-  local backtitle="Proxmox VE Helper Scripts"
-  [[ -n "$step_info" ]] && backtitle="Proxmox VE Helper Scripts [${step_info}]"
+  local backtitle="${PXS_BACKTITLE}"
+  [[ -n "$step_info" ]] && backtitle="${PXS_BACKTITLE} [${step_info}]"
 
   SSH_KEYS_FILE="$(mktemp)"
   : >"$SSH_KEYS_FILE"
@@ -688,7 +688,7 @@ check_container_os_guard() {
 
   if [[ "${PHS_SILENT:-0}" != "1" ]] && command -v whiptail &>/dev/null && [ -t 0 ] && [[ "$TERM" != "dumb" ]]; then
     local choice
-    choice=$(whiptail --backtitle "Proxmox VE Helper Scripts" --title "$dialog_title" --menu \
+    choice=$(whiptail --backtitle "${PXS_BACKTITLE}" --title "$dialog_title" --menu \
       "${mismatch_detail}\n\nIf you continue anyway, it may break — no support is provided in that case.\n\nContinue anyway?" \
       20 70 3 \
       "1" "No  (cancel update)" \
@@ -781,7 +781,7 @@ start() {
     _cs_ask_update_mode
     _cs_run_update
   else
-    CHOICE=$(whiptail --backtitle "Proxmox VE Helper Scripts" --title "${APP} LXC Update/Setting" --menu \
+    CHOICE=$(whiptail --backtitle "${PXS_BACKTITLE}" --title "${APP} LXC Update/Setting" --menu \
       "Support/Update functions for ${APP} LXC. Choose an option:" \
       12 60 3 \
       "1" "YES (Silent Mode)" \

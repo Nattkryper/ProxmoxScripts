@@ -210,7 +210,7 @@ dev_mode_menu() {
   done
   items+=("verbose" "Verbose logging" "$([[ "${var_verbose:-no}" == "yes" ]] && echo ON || echo OFF)")
 
-  selection=$(whiptail --backtitle "Proxmox VE Helper Scripts" \
+  selection=$(whiptail --backtitle "${PXS_BACKTITLE}" \
     --title "DEV MODE" \
     --checklist "Choose one or more options" 17 56 10 \
     "${items[@]}" \

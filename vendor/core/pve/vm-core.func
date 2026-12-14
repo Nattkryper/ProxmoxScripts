@@ -770,7 +770,7 @@ ssh_check() {
   # Purely advisory, and there is nobody to advise on an unattended run.
   [[ "${VM_UNATTENDED:-0}" == "1" ]] && return 0
   if command -v pveversion >/dev/null 2>&1 && [ -n "${SSH_CLIENT:-}" ]; then
-    if whiptail --backtitle "Proxmox VE Helper Scripts" --defaultno --title "SSH DETECTED" --yesno "It's suggested to use the Proxmox shell instead of SSH, since SSH can create issues while gathering variables. Would you like to proceed with using SSH?" 10 62; then
+    if whiptail --backtitle "${PXS_BACKTITLE}" --defaultno --title "SSH DETECTED" --yesno "It's suggested to use the Proxmox shell instead of SSH, since SSH can create issues while gathering variables. Would you like to proceed with using SSH?" 10 62; then
       :
     else
       _cs_clear
@@ -1003,10 +1003,10 @@ vm_dialog() {
 
   case "$box" in
   yesno | msgbox | gauge)
-    whiptail --backtitle "Proxmox VE Helper Scripts" --title "$title" "--$box" "$@" || rc=$?
+    whiptail --backtitle "${PXS_BACKTITLE}" --title "$title" "--$box" "$@" || rc=$?
     ;;
   *)
-    out=$(whiptail --backtitle "Proxmox VE Helper Scripts" --title "$title" "--$box" "$@" 3>&1 1>&2 2>&3) || rc=$?
+    out=$(whiptail --backtitle "${PXS_BACKTITLE}" --title "$title" "--$box" "$@" 3>&1 1>&2 2>&3) || rc=$?
     VM_DIALOG_RESULT="$out"
     ;;
   esac

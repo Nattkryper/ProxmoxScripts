@@ -49,7 +49,7 @@ trap 'exit 129' SIGHUP
 function select_os() {
   if [[ "${VM_UNATTENDED:-0}" == "1" ]]; then
     OS_CHOICE="${VM_OS_VERSION:-debian13}"
-  elif ! OS_CHOICE=$(whiptail --backtitle "Proxmox VE Helper Scripts" --title "SELECT OS" --radiolist \
+  elif ! OS_CHOICE=$(whiptail --backtitle "${PXS_BACKTITLE}" --title "SELECT OS" --radiolist \
     "Choose Operating System for Docker VM" 15 68 5 \
     "debian13" "Debian 13 (Trixie) - Latest" ON \
     "debian12" "Debian 12 (Bookworm) - Stable" OFF \

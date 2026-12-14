@@ -511,7 +511,7 @@ pmxcfs_check() {
   if ! mountpoint -q /etc/pve 2>/dev/null; then
     msg_error "The Proxmox cluster filesystem is not mounted at /etc/pve (pve-cluster: $(systemctl is-active pve-cluster 2>/dev/null || echo unknown))."
     if [[ "${PHS_SILENT:-0}" != "1" && -t 0 ]] && command -v whiptail &>/dev/null &&
-      whiptail --backtitle "Proxmox VE Helper Scripts" --title "/etc/pve not available" --yesno \
+      whiptail --backtitle "${PXS_BACKTITLE}" --title "/etc/pve not available" --yesno \
         "The Proxmox cluster filesystem (pmxcfs) is not mounted at /etc/pve, so nothing can be created.\n\nRestart the pve-cluster service now?" 12 72; then
       msg_info "Restarting pve-cluster"
       if systemctl restart pve-cluster 2>/dev/null && sleep 2 && mountpoint -q /etc/pve 2>/dev/null; then
@@ -2497,7 +2497,7 @@ ensure_whiptail() {
 arm64_notice() {
   [[ "$(_cs_host_arch)" == "arm64" ]] || return 0
 
-  whiptail --backtitle "Proxmox VE Helper Scripts" \
+  whiptail --backtitle "${PXS_BACKTITLE}" \
     --title "ARM64 SUPPORT" \
     --ok-button "Continue" \
     --msgbox "ARM64 support is in active development.\n\nSome scripts, packages, or application releases may not be fully tested or working yet." 10 68

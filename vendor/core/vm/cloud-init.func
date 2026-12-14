@@ -117,7 +117,7 @@ function _ci_ssh_build_choices() {
 # Sets: CLOUDINIT_SSH_KEYS (path to temporary file with selected keys)
 # ------------------------------------------------------------------------------
 function configure_cloudinit_ssh_keys() {
-  local backtitle="Proxmox VE Helper Scripts"
+  local backtitle="${PXS_BACKTITLE}"
   local ssh_key_mode
 
   # Create temp file for selected keys
@@ -250,7 +250,7 @@ function configure_cloudinit_key_only() {
   [[ -n "${CLOUDINIT_KEY_ONLY:-}" ]] && return 0
   CLOUDINIT_KEY_ONLY="no"
   [[ -s "${CLOUDINIT_SSH_KEYS:-}" ]] || return 0
-  if whiptail --backtitle "Proxmox VE Helper Scripts" --title "SSH KEY ONLY" --defaultno --yesno \
+  if whiptail --backtitle "${PXS_BACKTITLE}" --title "SSH KEY ONLY" --defaultno --yesno \
     "Sign in with the SSH key only?\n\nYes: no password is set and SSH refuses password logins. The console has no login either; without the key the way back in is a password set under VM > Cloud-Init.\n\nNo: the password you entered, or a generated one, stays." 15 64; then
     CLOUDINIT_KEY_ONLY="yes"
     echo -e "${ROOTSSH:-  🔑  }${BOLD}${DGN}Password: ${BGN}none (SSH key only)${CL}"
@@ -502,7 +502,7 @@ function configure_cloud_init_interactive() {
   # Images with no other way in set CLOUDINIT_REQUIRED, and then the question is
   # only which credentials, not whether.
   if [[ "${CLOUDINIT_REQUIRED:-0}" != "1" ]]; then
-    if ! (whiptail --backtitle "Proxmox VE Helper Scripts" --title "CLOUD-INIT" \
+    if ! (whiptail --backtitle "${PXS_BACKTITLE}" --title "CLOUD-INIT" \
       --yesno "Enable Cloud-Init for VM configuration?\n\nCloud-Init allows automatic configuration of:\n• User accounts and passwords\n• SSH keys\n• Network settings (DHCP/Static)\n• DNS configuration\n\nYou can also configure these settings later in Proxmox UI." 16 68); then
       export CLOUDINIT_ENABLE="no"
       return 0
@@ -512,7 +512,7 @@ function configure_cloud_init_interactive() {
   export CLOUDINIT_ENABLE="yes"
 
   # Username
-  if CLOUDINIT_USER=$(whiptail --backtitle "Proxmox VE Helper Scripts" --inputbox \
+  if CLOUDINIT_USER=$(whiptail --backtitle "${PXS_BACKTITLE}" --inputbox \
     "Cloud-Init Username" 8 58 "$default_user" --title "USERNAME" 3>&1 1>&2 2>&3); then
     export CLOUDINIT_USER="${CLOUDINIT_USER:-$default_user}"
   else
@@ -524,17 +524,17 @@ function configure_cloud_init_interactive() {
   export CLOUDINIT_PASSWORD=""
   while true; do
     local _pw1 _pw2
-    _pw1=$(whiptail --backtitle "Proxmox VE Helper Scripts" --passwordbox \
+    _pw1=$(whiptail --backtitle "${PXS_BACKTITLE}" --passwordbox \
       "Password for ${CLOUDINIT_USER}\n\nLeave empty to have one generated." 10 58 \
       --title "PASSWORD" 3>&1 1>&2 2>&3) || break
     [[ -z "$_pw1" ]] && break
-    _pw2=$(whiptail --backtitle "Proxmox VE Helper Scripts" --passwordbox \
+    _pw2=$(whiptail --backtitle "${PXS_BACKTITLE}" --passwordbox \
       "Repeat the password" 8 58 --title "CONFIRM PASSWORD" 3>&1 1>&2 2>&3) || break
     if [[ "$_pw1" == "$_pw2" ]]; then
       export CLOUDINIT_PASSWORD="$_pw1"
       break
     fi
-    whiptail --backtitle "Proxmox VE Helper Scripts" --title "PASSWORDS DO NOT MATCH" \
+    whiptail --backtitle "${PXS_BACKTITLE}" --title "PASSWORDS DO NOT MATCH" \
       --msgbox "The two entries differ. Try again, or leave it empty to have one generated." 8 58
   done
 
@@ -557,7 +557,7 @@ function configure_cloud_init_advanced() {
   fi
 
   # Network configuration
-  if (whiptail --backtitle "Proxmox VE Helper Scripts" --title "NETWORK MODE" \
+  if (whiptail --backtitle "${PXS_BACKTITLE}" --title "NETWORK MODE" \
     --yesno "Use DHCP for network configuration?\n\nSelect 'No' for static IP configuration." 10 58); then
     export CLOUDINIT_NETWORK_MODE="dhcp"
   else
@@ -565,13 +565,13 @@ function configure_cloud_init_advanced() {
 
     # Static IP with validation
     while true; do
-      if CLOUDINIT_IP=$(whiptail --backtitle "Proxmox VE Helper Scripts" --inputbox \
+      if CLOUDINIT_IP=$(whiptail --backtitle "${PXS_BACKTITLE}" --inputbox \
         "Static IP Address (CIDR format)\nExample: 192.168.1.100/24" 9 58 "" --title "IP ADDRESS" 3>&1 1>&2 2>&3); then
         if validate_ip_cidr "$CLOUDINIT_IP"; then
           export CLOUDINIT_IP
           break
         else
-          whiptail --backtitle "Proxmox VE Helper Scripts" --title "INVALID IP" \
+          whiptail --backtitle "${PXS_BACKTITLE}" --title "INVALID IP" \
             --msgbox "Invalid IP format: $CLOUDINIT_IP\n\nPlease use CIDR format: x.x.x.x/xx\nExample: 192.168.1.100/24" 10 50
         fi
       else
@@ -584,13 +584,13 @@ function configure_cloud_init_advanced() {
     # Gateway with validation
     if [ "$CLOUDINIT_NETWORK_MODE" = "static" ]; then
       while true; do
-        if CLOUDINIT_GW=$(whiptail --backtitle "Proxmox VE Helper Scripts" --inputbox \
+        if CLOUDINIT_GW=$(whiptail --backtitle "${PXS_BACKTITLE}" --inputbox \
           "Gateway IP Address\nExample: 192.168.1.1" 8 58 "" --title "GATEWAY" 3>&1 1>&2 2>&3); then
           if validate_ip "$CLOUDINIT_GW"; then
             export CLOUDINIT_GW
             break
           else
-            whiptail --backtitle "Proxmox VE Helper Scripts" --title "INVALID GATEWAY" \
+            whiptail --backtitle "${PXS_BACKTITLE}" --title "INVALID GATEWAY" \
               --msgbox "Invalid gateway format: $CLOUDINIT_GW\n\nPlease use format: x.x.x.x\nExample: 192.168.1.1" 10 50
           fi
         else
@@ -603,7 +603,7 @@ function configure_cloud_init_advanced() {
   fi
 
   # DNS Servers
-  if CLOUDINIT_DNS=$(whiptail --backtitle "Proxmox VE Helper Scripts" --inputbox \
+  if CLOUDINIT_DNS=$(whiptail --backtitle "${PXS_BACKTITLE}" --inputbox \
     "DNS Servers (space-separated)" 8 58 "$CLOUDINIT_DNS_SERVERS" --title "DNS SERVERS" 3>&1 1>&2 2>&3); then
     export CLOUDINIT_DNS="${CLOUDINIT_DNS:-$CLOUDINIT_DNS_SERVERS}"
   else
@@ -613,14 +613,14 @@ function configure_cloud_init_advanced() {
   # Search domain. Empty or cancelled keeps CLOUDINIT_SEARCH_DOMAIN.
   local sd label='[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
   while true; do
-    sd=$(whiptail --backtitle "Proxmox VE Helper Scripts" --inputbox \
+    sd=$(whiptail --backtitle "${PXS_BACKTITLE}" --inputbox \
       "DNS Search Domain\nExample: home.lan" 9 58 "$CLOUDINIT_SEARCH_DOMAIN" --title "DNS SEARCH DOMAIN" 3>&1 1>&2 2>&3) || break
     [[ -z "$sd" ]] && break
     if [[ "$sd" =~ ^(${label}\.)*${label}$ ]]; then
       export CLOUDINIT_SEARCH_DOMAIN="$sd"
       break
     fi
-    whiptail --backtitle "Proxmox VE Helper Scripts" --title "INVALID DOMAIN" \
+    whiptail --backtitle "${PXS_BACKTITLE}" --title "INVALID DOMAIN" \
       --msgbox "Not a valid DNS domain: $sd\n\nExample: home.lan or example.com" 10 58
   done
 

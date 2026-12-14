@@ -170,7 +170,7 @@ resolve_os_version() {
     done < <(printf '%s\n' "${versions[@]}" | sort -rV)
 
     local choice
-    choice=$(whiptail --backtitle "Proxmox VE Helper Scripts" \
+    choice=$(whiptail --backtitle "${PXS_BACKTITLE}" \
       --title "OS VERSION NOT AVAILABLE" \
       --ok-button "Use" --cancel-button "Exit" \
       --menu "\n${ostype^} ${want} is not available on this Proxmox host.\n\nSelect the version to use instead:" \
@@ -1117,7 +1117,7 @@ maybe_offer_save_app_defaults() {
 
   # 1) if no file → offer to create
   if [[ ! -f "$app_vars_path" ]]; then
-    if whiptail --backtitle "Proxmox VE Helper Scripts" \
+    if whiptail --backtitle "${PXS_BACKTITLE}" \
       --yesno "Save these advanced settings as defaults for ${APP}?\n\nThis will create:\n${app_vars_path}" 12 72; then
       mkdir -p "$(dirname "$app_vars_path")"
       install -m 0600 "$new_tmp" "$app_vars_path"
@@ -1142,7 +1142,7 @@ maybe_offer_save_app_defaults() {
 
   while true; do
     local sel
-    sel="$(whiptail --backtitle "Proxmox VE Helper Scripts" \
+    sel="$(whiptail --backtitle "${PXS_BACKTITLE}" \
       --title "APP DEFAULTS – ${APP}" \
       --menu "Differences detected. What do you want to do?" 20 78 10 \
       "Update Defaults" "Write new values to ${app_vars_file}" \
@@ -1163,7 +1163,7 @@ maybe_offer_save_app_defaults() {
       break
       ;;
     "View Diff")
-      whiptail --backtitle "Proxmox VE Helper Scripts" \
+      whiptail --backtitle "${PXS_BACKTITLE}" \
         --title "Diff – ${APP}" \
         --scrolltext --textbox "$diff_tmp" 25 100
       ;;

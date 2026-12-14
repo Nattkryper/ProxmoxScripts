@@ -1,6 +1,8 @@
 """Offline release discovery, authentication and rollback tests. No guest execution."""
 import hashlib
 import json
+import os
+import sys
 from pathlib import Path
 import runpy
 import subprocess
@@ -129,6 +131,97 @@ class Launch(unittest.TestCase):
         self.record.write_text("damaged")
         self.assertRaises((TypeError, ValueError), self.run_check)
         self.assertFalse(self.calls)
+
+
+class Menu(unittest.TestCase):
+    def setUp(self):
+        self.kit = ROOT / "release/v0.2.0"
+        self.raw = (self.kit / "manifest.json").read_bytes()
+        self.command = ["verifier", "v0.2.0", hashlib.sha256(self.raw).hexdigest()]
+        self.size = os.terminal_size((80, 24))
+
+    def pick(self, code, value, directory=None, command=None):
+        response = subprocess.CompletedProcess([], code, stderr=value)
+        with patch.object(subprocess, "run", return_value=response) as run:
+            selected = module["choose"](directory or self.kit, command or self.command, self.size)
+            return selected, run.call_args
+
+    def test_signed_order_and_brand(self):
+        for index, slug in enumerate(json.loads(self.raw)["apps"], 1):
+            selected, call = self.pick(0, str(index))
+            self.assertEqual(slug, selected)
+        args = call.args[0]
+        self.assertIn("Dystem's Proxmox Scripts", args)
+        self.assertIn("root=white,blue", call.kwargs["env"]["NEWT_COLORS"])
+        self.assertIn("--menu", args)
+        self.assertIn("Main menu  |  v0.2.0", args)
+        self.assertFalse(any("Intel" in item for item in args))
+        self.assertTrue(any("Docker" in item and "VM" in item for item in args))
+        self.assertTrue(any("Jellyfin" in item and "LXC" in item for item in args))
+
+    def test_cancel_escape_and_invalid(self):
+        for rc in (1, 255):
+            self.assertIsNone(self.pick(rc, "")[0])
+        for rc, reply in [(255, "failure"), (0, "0"), (0, "10"), (0, "1;exit"), (0, "")]:
+            with self.assertRaises(ValueError):
+                self.pick(rc, reply)
+
+    def test_tamper_and_future_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            raw = json.dumps({"apps": ["nic-offloading-fix", "future-app"]}).encode()
+            (work / "manifest.json").write_bytes(raw)
+            with self.assertRaises(ValueError):
+                self.pick(0, "1", work)
+            simulated = ["verifier", "v0.3.0", hashlib.sha256(raw).hexdigest()]
+            result, call = self.pick(0, "2", work, simulated)
+            self.assertEqual("future-app", result)
+            self.assertTrue(any("Host tool" in item for item in call.args[0]))
+
+    def test_dispatch_does_not_answer_confirmation(self):
+        with patch.object(os, "get_terminal_size", return_value=self.size), \
+                patch.object(subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 1, stderr="")
+            module["launch"](self.kit, "menu", True, self.command)
+            run.assert_called_once()
+            run.return_value = subprocess.CompletedProcess([], 0, stderr="3")
+            module["launch"](self.kit, "menu", True, self.command)
+            run.assert_called_with(self.command + ["haos"], check=True)
+            for mode in ("list", "menu", "docker"):
+                module["launch"](self.kit, mode, False, self.command)
+                run.assert_called_with(self.command + [mode], check=True)
+            run.reset_mock()
+            module["launch"](self.kit, "verify", False, self.command)
+            run.assert_not_called()
+
+    def test_terminal_fallback(self):
+        with patch.object(sys.stdin, "isatty", return_value=True), \
+                patch.object(sys.stdout, "isatty", return_value=True), \
+                patch.object(os, "access", return_value=True) as access, \
+                patch.dict(os.environ, TERM="xterm"), \
+                patch.object(os, "get_terminal_size", return_value=self.size) as size:
+            self.assertTrue(module["graphical"]("menu"))
+            self.assertFalse(module["graphical"]("verify"))
+            size.return_value = os.terminal_size((40, 10))
+            self.assertFalse(module["graphical"]("menu"))
+            size.return_value = self.size
+            access.return_value = False
+            self.assertFalse(module["graphical"]("menu"))
+
+    def test_progress_cleanup(self):
+        with patch.object(subprocess, "Popen") as popen:
+            process = popen.return_value.__enter__.return_value
+            process.wait.return_value = 0
+            with module["loading"](True) as progress:
+                progress(20, "Checking")
+            process.stdin.write.assert_called_once_with("XXX\n20\nChecking\nXXX\n")
+            process.stdin.close.assert_called_once()
+            process.wait.return_value = 1
+            with self.assertRaises(ValueError), module["loading"](True):
+                pass
+            with self.assertRaisesRegex(ValueError, "untrusted"), module["loading"](True):
+                raise ValueError("untrusted")
+            self.assertEqual(process.stdin.close.call_count, 3)
 
 
 def unreachable(*args):
