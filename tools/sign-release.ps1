@@ -3,9 +3,9 @@
 param([switch]$CheckOnly)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$dir = Join-Path $root "release\v0.4.0"
+$dir = Join-Path $root "release\v0.5.0"
 $file = Join-Path $dir "manifest.json"
-$expected = "157f7de2a70db7f555822963ef6e5856231096cfa8cf8f88c5c3127cbf8d5be8"
+$expected = "9bce1a981ad80884d8a506961f2e30610f0aacc9ce8ba5142134bb9f11a23ee9"
 function Assert-ReleaseDigest([string]$Path, [string]$Hash) {
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Hash) {
         throw "Wrong SHA-256 for $Path"
@@ -36,7 +36,7 @@ $catalog = Join-Path $PSScriptRoot "sign-catalog.ps1"
 & $catalog -CheckOnly
 if ($CheckOnly) { return }
 Get-Content -LiteralPath $file
-if ((Read-Host "Type v0.4.0 to approve this exact release scope and test evidence and sign with your YubiKey") -cne 'v0.4.0') {
+if ((Read-Host "Type v0.5.0 to approve this exact release scope and test evidence and sign with your YubiKey") -cne 'v0.5.0') {
     throw "Cancelled"
 }
 & $ssh -lf "$key.pub"
@@ -52,4 +52,4 @@ $process = Start-Process -FilePath $ssh -ArgumentList $verifyArgs -RedirectStand
 if ($process.ExitCode -ne 0) { throw "Signature verification failed" }
 Write-Host "Release signature verified. Next, approve the separate update catalog."
 & $catalog
-Write-Host "Signed and verified both v0.4.0 files locally. No files have been published."
+Write-Host "Signed and verified both v0.5.0 files locally. No files have been published."

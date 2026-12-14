@@ -1,0 +1,69 @@
+{
+  "project": "Nattkryper/ProxmoxScripts",
+  "version": "v0.5.0",
+  "channel": "install-tested",
+  "authorization": "requires detached owner signature",
+  "source_commit": "89f9a6b5de2bf3e11e98bf18500a4a5c219da0d6",
+  "candidate_id": "56830685e64547447302523fe760ebbbc80834793f7e80dd2156cd2e9effe0db",
+  "bundle_sha256": "c1d3cecaaad1d9c345367298a46e6eaebf90b220a5b74408f6faa561ab59e2f4",
+  "upstream": {
+    "https://github.com/community-scripts/ProxmoxVE": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "https://github.com/community-scripts/core": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854"
+  },
+  "sha256": {
+    "upstream/manifest.json": "a1a12f01ba87af3cdb694bf66be47cc400a0a65b4091c76cd993b9eff15687f6",
+    "upstream/files.json": "80f8fbb266373131e77b9fbe3957a2374e887d2b29d7676a784d0cd083a5f5b3",
+    "upstream/expansion.json": "798aa7ff7f2d93b19336c5d65484a3d05e96a7e1f6cc46852aa33cb41d07f938",
+    "NOTICE.md": "b12829d934357e0fd16271711e2c8ec46608d491f2a5bc48c2dbe6eb715d0318",
+    "policy/artifacts.lock": "1bf0081200f78f6caf0e48dc669c644b6b1b859945230de8ebb95af28114f326",
+    "policy/applications.tsv": "6637c77fab017fc611be763339cb2b20ff642c2eb3fbdce91939a71197ce6569",
+    "policy/execution.tsv": "3c234b54cfef1994a4a0eefbbb4bbd9396aee3c651c1fa53d38b7273dbbf9571",
+    "tools/verify_release.py": "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f",
+    "upstream/four-lxcs.json": "c32c9ab62ada8c735bcb38c727596cf9c7304786e4ea4f2cad30baa9157247aa",
+    "pxs1": "e6f32f596c111da4355cf7d0320d2252c3db99ae3fb01c4c2a88c6eedbd49b8b",
+    "tools/setup-graphical.sh": "dde1451fb6af70407a5cb208f49be0be603a9ede5048a71e794b7f393fd48754",
+    "updates/guest.py": "5be71a92224069832af25665674d8c85df0111f3de79cc28af8589c719566e01",
+    "tools/pve/nic-offloading-fix.sh": "41902a92e45ae1fe907e75b9fb44d45dfa951e454278e6fd99e462082a67a60a",
+    "tools/pve/nic-offloading.py": "6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f"
+  },
+  "apps": [
+    "adguard",
+    "docker",
+    "haos",
+    "vaultwarden",
+    "nginxproxymanager",
+    "mqtt",
+    "zigbee2mqtt",
+    "jellyfin",
+    "calibre-web-automated",
+    "nic-offloading-fix"
+  ],
+  "scope": "Nine fresh installers and maintenance menus, graphical launcher and optional experimental Intel NIC tool. AdGuard patch updates within the same major.minor may use its pinned publisher key after catalog verification. Nginx Proxy Manager, Debian Zigbee2MQTT and Calibre-Web-Automated require signed migration approval. No unattended changes. New LXCs and Docker VMs install the on-demand signed updater launcher by default. New HAOS VMs use the same release verification via their VM-specific host command. Authorizes updates/guest.py for execution by compatible launchers.",
+  "evidence": {
+    "owner_reports": [
+      "Fresh installs on earlier builds across all nine apps",
+      "All nine v0.3.0 lab paths reported working. Individual upgrade and variant details unspecified.",
+      "Graphical launcher and separate Intel NIC lab entry worked. No confirmation of changing hardware settings.",
+      "All four updater tests on c16c752 reported working. No specific version migration, guest variant or recovery test reported.",
+      "The owner reported success with the test launcher at 4acfb63 using the signed v0.4.0 updater. Guest and exact actions unspecified."
+    ],
+    "automation": "42 Bash syntax checks, 37 URL locks, policy and mock checks. ShellCheck 0 errors and 175 inherited warnings. 76 guest launcher, guest menu, Vaultwarden, pxs1 and NIC tests passed. Live v0.4.0 guest updater signature and digest checked off-host.",
+    "unverified": [
+      "Exact combined signed build on Proxmox, including the integrated NIC preview",
+      "NIC changes, persistence and rollback on hardware",
+      "Every OS and architecture variant, reboot, application migrations, recovery and traffic audit",
+      "Fresh v0.5.0 guest provisioning and signed updater promotion on real LXCs, Docker VM and HAOS host"
+    ]
+  },
+  "advisories": [
+    "Original payload retains lab warnings. Docker login defaults may expose root access. Isolate the host and restrict the management network.",
+    "Replace localhost TLS before Vaultwarden use. Restrict port 81 and claim the first proxy admin immediately. Review DNS plugins before use.",
+    "Use a private MQTT network. Port 1883 is unencrypted. Pass through only the required coordinator to Zigbee2MQTT.",
+    "Change Calibre-Web-Automated default credentials immediately. Imports delete staged files. Claim Jellyfin privately.",
+    "Back up before installing. No automatic rollback. Check withdrawals independently.",
+    "Use independent console access for NIC changes. Networking can drop and rollback is best effort. Leave healthy interfaces alone.",
+    "Existing guests need separate setup. Some application upgrades require a separately signed approval. Back up first.",
+    "AdGuard requires gpgv and its installed detached signature. No catalog migrations approved. Existing guest menus need separate setup.",
+    "Each update invocation needs network access. Preserve /var/lib/pxs-update/highest. Key changes or incompatible launcher changes require separate setup. The tested permanent launcher needs no reinstall."
+  ]
+}

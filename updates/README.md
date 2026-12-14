@@ -1,6 +1,6 @@
-# Permanent guest launcher · test branch
+# Permanent guest launcher · v0.5.0
 
-Use the [one-time test setup](../README.md#test-branch--permanent-guest-launcher) for a stock LXC or Docker VM. A fresh shell resolves both spellings to the same local launcher. The installer accepts recognized v0.3.0 and v0.4.0 wrappers and refuses unknown overrides. Restore the pre-test guest snapshot to undo setup. The older fixed installer refuses the new wrapper. This branch also provisions the launcher on new guests. HAOS keeps its VM-specific host command and identity checks. Existing HAOS wrappers are unchanged.
+New LXCs and Docker VMs receive this launcher by default. Use [one-time setup](../README.md#graphical-setup) for a stock guest with an older fixed menu. Guests running the tested permanent launcher already have this version. A fresh root shell resolves both command spellings to the same local launcher. Restore a pre-installation snapshot to undo setup. The older fixed installer refuses the new wrapper. HAOS keeps its VM-specific host command and identity checks. Existing HAOS wrappers are unchanged.
 
 The local launcher stays checksum-pinned. On each invocation it reads GitHub Latest, rejects drafts and prereleases and downloads the manifest and detached signature from the exact tag. It verifies the embedded owner key, project, version, release scope and SHA-256 of `updates/guest.py` before loading that single file in isolated Python. No URL from metadata or unverified cache is executed. GitHub sees normal request metadata. The launcher sends no guest identity or versions. No timers are installed.
 
@@ -8,11 +8,11 @@ The minimum release is v0.4.0 with its exact signed manifest. Preserve the priva
 
 Keep the signed manifest path and hash field, signer, SSH namespace, Python entry point `main()`, flags and release channel compatible. The launched module receives `PXS_RELEASE` in its globals so catalog checks cannot drift to another version. For v0.4.0 the launcher replays the selected release metadata only for the old catalog discovery call. Catalog signatures are still mandatory. New signing keys, incompatible interfaces or changes to the launcher itself require separate setup. Publish fixes under higher signed versions.
 
-Run `python tests/guest_launcher.py` for offline checks. The test branch has no signed release. Live metadata, signature and updater hash were checked off-host against v0.4.0. Guest installation and promotion across real releases still need isolated testing.
+Run `python tests/guest_launcher.py` for offline checks. The owner reported the permanent launcher trial worked with v0.4.0. Guest installation and promotion across real releases still need isolated testing.
 
-# Shared update menu · v0.4.0
+## Shared update menu
 
-Use [v0.4.0 setup](../README.md#graphical-setup) to upgrade an existing guest menu. The temporary test command did not replace the installed updater. Use a backed-up isolated clone and choose option 2 first. A check performs network lookups, verifies signatures and can download a candidate. A check never requests deployment. A failed catalog signature, malformed response or unavailable service stops the operation. Local `--approved` never enables alternate discovery.
+Use a backed-up isolated clone and choose option 2 first. A check performs network lookups, verifies signatures and can download a candidate. A check never requests deployment. A failed catalog signature, malformed response or unavailable service stops the operation. Local `--approved` never enables alternate discovery.
 
 ## Four application checks
 
@@ -60,9 +60,9 @@ For copied deployments keep the printed private recovery directory. After a fail
 
 ## YubiKey migration policy
 
-AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. v0.3.0 and v0.4.0 each ship an empty signed catalog. Each later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
+AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. v0.3.0, v0.4.0 and v0.5.0 each ship an empty signed catalog. Each later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
 
-The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. The v0.4.0 catalog contains no transitions. Never approve incompatible runtime or schema changes through this format.
+The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. The v0.5.0 catalog contains no transitions. Never approve incompatible runtime or schema changes through this format.
 
 For catalog entries, the owner must separately review the exact transition, dependency and privacy changes, native builds, test results and restore procedure. No scripts or URLs come from the manifest. Node and OpenResty runtime upgrades need separate review. Automatic framework updates remain disabled.
 
