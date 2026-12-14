@@ -206,4 +206,20 @@ if [ "$START_VM" == "yes" ]; then
   $STD qm start $VMID
   msg_ok "Started Home Assistant OS VM"
 fi
+# HAOS is an appliance. Keep the VM-specific CLI on the host, outside its OS partitions.
+menu_source=$(_pxs_file updates/guest.py) || exit 115
+[[ $VMID =~ ^[1-9][0-9]{2,8}$ && $MAC =~ ^([a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}$ ]] || exit 115
+menu_home="/opt/proxmoxscripts/haos/$VMID"
+install -d -m 700 "$menu_home" || exit 115
+install -m 600 "$menu_source" "$menu_home/guest.py" || exit 115
+menu_digest=$(sha256sum "$menu_source" | cut -d' ' -f1) || exit 115
+cat >"$menu_home/update" <<EOF
+#!/bin/bash -p
+set -e
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+echo "$menu_digest  $menu_home/guest.py" | sha256sum -c - >/dev/null
+exec /usr/bin/python3 -I "$menu_home/guest.py" --haos "$VMID" "$MAC" "\$@"
+EOF
+chmod 700 "$menu_home/update" || exit 115
+msg_ok "Home Assistant maintenance on this Proxmox node: $menu_home/update"
 msg_ok "Completed successfully!\n"

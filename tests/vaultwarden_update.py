@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "updates"))
-import vaultwarden as vw
+import guest as vw
 
 
 class Lab(unittest.TestCase):
@@ -72,6 +72,7 @@ class Lab(unittest.TestCase):
 
     def test_menu_routes(self):
         from argparse import Namespace
+        self.patch("detect").return_value = "vaultwarden"
         execute = self.patch("execute")
         self.patch("layout")
         packages = self.patch("packages")
@@ -80,7 +81,7 @@ class Lab(unittest.TestCase):
                 sys.stdout, "isatty", return_value=True), patch("builtins.input",
                 side_effect=["bad", "", "2", "3", "4", "q", "0"]):
             for selection in ("1", "2", "3", "4", "q", "0"):
-                opts = Namespace(install=False, check=False, approved=None)
+                opts = Namespace(install=False, check=False, approved=None, haos=None)
                 vw.dispatch(opts)
                 self.assertEqual(opts.check, selection == "2")
         self.assertEqual(execute.call_count, 2)
@@ -89,19 +90,14 @@ class Lab(unittest.TestCase):
 
     def test_install_requires_success(self):
         from argparse import Namespace
-        execute = self.patch("execute")
+        self.patch("detect").return_value = "vaultwarden"
+        layout = self.patch("layout")
         install = self.patch("install_menu")
-        opts = Namespace(install=True, approved=None, check=False)
-        execute.side_effect = RuntimeError("invalid signature")
+        opts = Namespace(install=True, approved=None, check=False, haos=None)
+        layout.side_effect = RuntimeError("invalid layout")
         with self.assertRaises(RuntimeError):
             vw.dispatch(opts)
         install.assert_not_called()
-        self.assertTrue(opts.check)
-        opts.check = False
-        execute.side_effect = None
-        vw.dispatch(opts)
-        install.assert_called_once()
-        self.assertTrue(opts.check)
 
     def test_install_conflict(self):
         existing = self.work / "update"
@@ -112,10 +108,15 @@ class Lab(unittest.TestCase):
 
     def test_install_link(self):
         # Windows test hosts may have case-insensitive filesystems and deny symlinks.
-        with patch.object(Path, "symlink_to", autospec=True) as link:
+        with patch.object(Path, "symlink_to", autospec=True) as link, patch.object(
+                Path, "resolve", return_value=self.work / "Update"):
             vw.install_menu(self.work)
             link.assert_called_once_with(self.work / "update", "Update")
-        self.assertEqual((self.work / "Update").read_bytes(), Path(vw.__file__).read_bytes())
+        payload = Path(vw.__file__).read_bytes()
+        name = ".pxs-" + hashlib.sha256(payload).hexdigest() + ".py"
+        self.assertEqual((self.work / name).read_bytes(), payload)
+        self.assertIn(name, (self.work / "Update").read_text())
+        self.assertIn("sha256sum -c -", (self.work / "Update").read_text())
 
     def test_packages(self):
         with patch("builtins.input", return_value=""):

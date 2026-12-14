@@ -20,6 +20,7 @@ umask 022
 setup_deb_based() {
   msg_info "Installing Dependencies"
   $STD apt install -y \
+    git gpgv \
     build-essential \
     xz-utils \
     pkgconf \

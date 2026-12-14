@@ -8,7 +8,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {"vendor/core/lib/system.func", "vendor/core/lib/tools.func"}
-ADDED = {"lib/local.func", "pilot.sh", "vendor/core/lib/forge.func",
+ADDED = {"updates/guest.py", "lib/local.func", "pilot.sh", "vendor/core/lib/forge.func",
          "policy/artifacts.lock", "policy/applications.tsv", "upstream/manifest.json",
          "upstream/files.json", "upstream/expansion.json", "upstream/four-lxcs.json", "NOTICE.md"}
 

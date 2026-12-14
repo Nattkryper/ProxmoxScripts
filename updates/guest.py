@@ -1,0 +1,1218 @@
+#!/usr/bin/python3 -I
+"""ProxmoxScripts experimental guest update menu. Run inside the guest except for --haos."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+APP = Path("/opt/vaultwarden")
+UNIT = Path("/etc/systemd/system/vaultwarden.service")
+BIN = "bin/vaultwarden"
+WEB = "web-vault"
+DB = "data/db.sqlite3"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
+       "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "HOME": "/nonexistent"}
+REPO = "https://github.com/dani-garcia/vaultwarden.git"
+LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
+WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
+TAG_KEY = "B9B7A108373276BF3C0406F9FC8A7D14C3CD543A"
+WEB_KEY = "13BB3A34C9E380258CE43D595CB150B31F6426BC"
+OWNER = "Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMOdYQS1tI34he4IMCgiN7gmQHf39Ew5OqSlyexP3iMzAAAABHNzaDo= ProxmoxScripts-release"
+RUST = {
+    "cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz":
+        "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a",
+    "cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz":
+        "5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0",
+    "rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz":
+        "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f",
+    "rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz":
+        "acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25",
+    "rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz":
+        "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958",
+    "rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz":
+        "e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52",
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def run(*args, cwd="/", data=None, limit=300, stream=False):
+    p = subprocess.run(args, cwd=cwd, input=data, env=ENV, timeout=limit,
+                       stdout=None if stream else subprocess.PIPE, stderr=None if stream else subprocess.PIPE)
+    require(p.returncode == 0, f"{args[0]} failed (exit {p.returncode})")
+    return p.stdout
+
+
+def version(s):
+    require(isinstance(s, str) and re.fullmatch(r"[1-9]\d{0,4}\.\d{1,4}\.\d{1,4}", s, re.ASCII),
+            "Expected a stable numeric release")
+    return tuple(map(int, s.split(".")))
+
+
+def download(url, dest, size, digest=None):
+    run("curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
+        "--connect-timeout", "15", "--max-time", "290", "--max-filesize", str(size),
+        "-o", dest, url)
+    if digest:
+        with dest.open("rb") as f:
+            require(hashlib.file_digest(f, "sha256").hexdigest() == digest, "SHA-256 mismatch")
+
+
+def verify(work, key, sig, payload):
+    ring = work / (key + ".gpg")
+    ring.write_bytes(base64.b64decode(KEYS[key]))
+    status = run("gpgv", "--keyring", ring, "--status-fd", "1", sig, payload).decode()
+    lines = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] ")]
+    valid = [l for l in lines if l[1] == "VALIDSIG"]
+    require(len(valid) == 1 and valid[0][2] == key and valid[0][9] in ("8", "9", "10")
+            and not any(l[1] in ("EXPKEYSIG", "EXPSIG", "REVKEYSIG", "KEYEXPIRED",
+                                 "BADSIG", "ERRSIG", "NO_PUBKEY") for l in lines),
+            "Untrusted or expired upstream signature")
+
+
+def signed_source(work, tag):
+    version(tag)
+    repo = work / "repo"
+    run("git", "init", "--bare", "--template=", repo)
+    ref = "refs/tags/" + tag
+    run("git", "-c", "fetch.fsckObjects=true", "-c", "http.followRedirects=false",
+        "fetch", "--no-tags", "--depth=1", REPO, ref + ":" + ref, cwd=repo)
+    raw = run("git", "cat-file", "tag", ref, cwd=repo)
+    marker = b"-----BEGIN PGP SIGNATURE-----"
+    require(raw.count(marker) == 1, "Expected one signed Git tag")
+    body, sig = raw.split(marker)
+    (work / "tag").write_bytes(body)
+    (work / "tag.asc").write_bytes(marker + sig)
+    verify(work, TAG_KEY, work / "tag.asc", work / "tag")
+    m = re.match(rb"object ([0-9a-f]{40})\ntype commit\ntag ([^\n]+)\n", body)
+    require(m and m[2].decode() == tag, "Signed tag name mismatch")
+    commit = m[1].decode()
+    done(f"Server signature verified  ·  {commit[:12]}")
+    run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
+
+
+def approved(work, path):
+    # Separate opt-in trust path. Never try this automatically on a vendor failure.
+    data = path.read_bytes()
+    signers = work / "allowed_signers"
+    signers.write_text(OWNER + "\n")
+    run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", "Nattkryper/ProxmoxScripts",
+        "-n", "proxmoxscripts-vaultwarden", "-s", str(path) + ".sig", data=data)
+    doc = json.loads(data)
+    require(set(doc) == {"server", "web", "server_sha256", "web_sha256"}
+            and all(re.fullmatch("[0-9a-f]{64}", doc[k]) for k in ("server_sha256", "web_sha256")),
+            "Invalid signed app manifest")
+    version(doc["server"])
+    version(doc["web"])
+    return doc
+
+
+def unpack(src, dest, prefix=None):
+    with tarfile.open(src) as t:
+        total = 0
+        for member in t:
+            parts = Path(member.name).parts
+            require(parts and not member.name.startswith("/") and ".." not in parts,
+                    "Unexpected archive path")
+            if prefix is None:
+                prefix = parts[0]
+            require(parts[0] == prefix, "Unexpected archive root")
+            if member.issym() and parts[1:] == ("Dockerfile",) and dest.name == "source":
+                continue
+            total += member.size
+            require((member.isfile() or member.isdir()) and total <= 2**31, "Unsafe archive entry")
+            if len(parts) > 1:
+                member.name = "/".join(parts[1:])
+                t.extract(member, dest, filter="data")
+
+
+def stage(work, local, manifest=None):
+    if manifest:
+        doc = approved(work, manifest.resolve())
+        tag = doc["server"]
+    else:
+        step("Looking up the latest stable Vaultwarden release")
+        download(LATEST, work / "latest", 2**20)
+        info = json.loads((work / "latest").read_bytes())
+        require(info["draft"] is False and info["prerelease"] is False, "Expected stable release")
+        tag = info["tag_name"]
+    require(version(tag) >= version(local[0]), "Refusing server downgrade")
+    step(f"Checking Vaultwarden {tag} against the signed manifest" if manifest else
+         f"Fetching Vaultwarden {tag} and checking its Git tag signature")
+    if manifest:
+        download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
+                 work / "server.tar", 64 << 20, doc["server_sha256"])
+    else:
+        signed_source(work, tag)
+    src = work / "source"
+    unpack(work / "server.tar", src, "vaultwarden-" + tag if manifest else "source")
+    settings = (src / "docker/DockerSettings.yaml").read_text()
+    matches = re.findall(r'^vault_version: "v([^"]+)"$', settings, re.MULTILINE)
+    require(len(matches) == 1, "Cannot establish Web Vault pairing")
+    web = matches[0]
+    require(version(web) >= version(local[1]), "Refusing Web Vault downgrade")
+    require(not manifest or doc["web"] == web, "Manifest pairing mismatch")
+    url = WEB_URL.format(web)
+    archive = work / "web.tar.gz"
+    step(f"Downloading and verifying the matching Web Vault {web}")
+    download(url, archive, 128 << 20, doc["web_sha256"] if manifest else None)
+    if not manifest:
+        download(url + ".asc", work / "web.asc", 32768)
+        verify(work, WEB_KEY, work / "web.asc", archive)
+    unpack(archive, work / WEB, WEB)
+    require(web_version(work) == web, "Web Vault archive version mismatch")
+    done(f"Verified     Vaultwarden {tag}  ·  Web Vault {web}")
+    return tag, web
+
+
+def web_version(root):
+    require((root / WEB / "index.html").is_file(), "Missing web client")
+    return json.loads((root / WEB / "vw-version.json").read_bytes())["version"]
+
+
+def build(work, tag):
+    import tomllib
+    src = work / "source"
+    minimum = tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
+    require(version(minimum) <= version("1.99.1"), "A reviewed Rust refresh is required")
+    packages = tomllib.loads((src / "Cargo.lock").read_text())["package"]
+    for p in packages:
+        if "source" in p:
+            require(p["source"] == "registry+https://github.com/rust-lang/crates.io-index"
+                    and re.fullmatch("[a-f0-9]{64}", p.get("checksum", "")), "Unapproved Cargo dependency")
+    triple = platform.machine() + "-unknown-linux-gnu"
+    tool = work / "rust"
+    tool.mkdir()
+    for name in ("rustc", "cargo", "rust-std"):
+        base = name + "-1.99.1-" + triple
+        archive = work / (base + ".tar.xz")
+        download("https://static.rust-lang.org/dist/2026-10-15/" + archive.name,
+                 archive, 512 << 20, RUST[archive.name])
+        with tarfile.open(archive) as t:
+            t.extractall(work / name, filter="data")
+        folder = name if name != "rust-std" else name + "-" + triple
+        shutil.copytree(work / name / base / folder, tool, dirs_exist_ok=True, symlinks=True)
+    # Build scripts run only under a fresh non-login account. Keep source and tools read-only.
+    home = work / "home"
+    home.mkdir(mode=0o700)
+    run("chmod", "-R", "a+rX", tool, src)
+    work.chmod(0o711)
+    user = "pxsvw" + secrets.token_hex(6)
+    run("useradd", "--system", "-M", "-U", "-s", "/usr/sbin/nologin", user)
+    try:
+        run("chown", user, home)
+        run("systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+            "-p", "User=" + user, "-p", "NoNewPrivileges=yes", "-p", "ProtectSystem=strict",
+            "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes", "-p", "RuntimeMaxSec=7200",
+            "-p", f"ReadWritePaths={home}", "-p", f"InaccessiblePaths={APP}",
+            "--working-directory=" + str(src), "/usr/bin/env", "-i", f"HOME={home}",
+            f"PATH={tool}/bin:/usr/bin:/bin", f"VW_VERSION={tag}", "CARGO_BUILD_JOBS=2",
+            "CARGO_PROFILE_RELEASE_LTO=false", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16",
+            "cargo", "build", "--locked", "--features", "sqlite,mysql,postgresql",
+            "--release", "--target-dir", home / "target", limit=7300, stream=True)
+    finally:
+        work.chmod(0o700)
+        run("userdel", user)
+    output = home / "target/release/vaultwarden"
+    require(output.resolve() == output and stat.S_ISREG(output.lstat().st_mode)
+            and output.stat().st_nlink == 1, "Unexpected build output")
+    shutil.copyfile(output, work / "vaultwarden")
+    (work / "vaultwarden").chmod(0o755)
+
+
+def service(action):
+    if ALPINE:
+        return unit("vaultwarden", "status" if action == "is-active" else action)
+    run("systemctl", action, "vaultwarden.service", limit=150)
+
+
+def healthy(retries=1):
+    for i in range(retries):
+        if i:
+            time.sleep(1)
+        try:
+            service("is-active")
+            code = run("curl", "-qksS", "--max-time", "3", "--noproxy", "*", "-o", "/dev/null",
+                       "-w", "%{http_code}", "https://127.0.0.1:8000/alive")
+            if code == b"200":
+                return
+        except RuntimeError:
+            pass
+    raise RuntimeError("Local Vaultwarden health check failed")
+
+
+def installed():
+    result = run("runuser", "-u", "vaultwarden", "--", APP / BIN, "--version", cwd=APP).decode()
+    m = re.search(r"^Vaultwarden ([0-9.]+)$", result, re.MULTILINE)
+    require(m, "Cannot detect Vaultwarden version")
+    pair = m[1], web_version(APP)
+    for v in pair:
+        version(v)
+    return pair
+
+
+def layout():
+    require(APP.resolve() == APP and not APP.is_mount(), "Expected a local /opt/vaultwarden")
+    for p in (APP, APP / "bin", APP / BIN, APP / WEB, APP / ".env", UNIT):
+        require(p.resolve() == p and p.stat().st_uid == 0 and not p.stat().st_mode & 0o022,
+                "Unsupported permissions or link in service layout")
+    require((APP / DB).resolve() == APP / DB, "Custom data link")
+    require(re.fullmatch(r"#!/bin/bash -p\nexec /bin/bash -p /opt/proxmoxscripts/([0-9a-f]{64})"
+                         r"/pilot.sh \1 update-vaultwarden\n", Path("/usr/bin/update").read_text()),
+            "Expected original ProxmoxScripts updater")
+    require(hashlib.sha256(UNIT.read_bytes()).hexdigest() == "f836f077072ec5997b148eff14a1a9c4a53c83e87752e9cd21b2f61162a8cebf"
+            and not run("systemctl", "show", "vaultwarden", "-p", "DropInPaths", "--value").strip()
+            and run("systemctl", "show", "vaultwarden", "-p", "FragmentPath", "--value").strip()
+            == bytes(UNIT), "Custom systemd service requires review")
+    config = (APP / ".env").read_text().splitlines()
+    require(all(re.fullmatch(r"(ADMIN_TOKEN|SIGNUPS_ALLOWED|DISABLE_ICON_DOWNLOAD|PUSH_ENABLED|"
+                             r"ROCKET_ADDRESS|ROCKET_TLS|DATABASE_MAX_CONNS|WEB_VAULT_ENABLED)=.*", line)
+                or line in ("DATA_FOLDER=/opt/vaultwarden/data", "WEB_VAULT_FOLDER=/opt/vaultwarden/web-vault")
+                for line in config) and (APP / DB).is_file(), "Expected stock SQLite layout")
+    saved = APP / "data/config.json"
+    if saved.exists():
+        require(saved.resolve() == saved and saved.is_file(), "Custom config link")
+        settings = json.loads(saved.read_bytes())
+        require(not any(settings.get(k) for k in ("database_url", "data_folder", "attachments_folder",
+                                                    "sends_folder", "rsa_key_filename", "web_vault_folder")),
+                "Custom storage settings require review")
+
+
+def space():
+    require(not any(line.split()[4].startswith(str(APP) + "/")
+                    for line in Path("/proc/self/mountinfo").read_text().splitlines()),
+            "Nested mount detected")
+    size = int(run("du", "-sb", APP).split()[0])
+    require(shutil.disk_usage(APP).free > 2 * size + (512 << 20), "Insufficient backup space")
+
+
+def check_copy(root):
+    import sqlite3
+    for p in root.rglob("*"):
+        mode = p.lstat().st_mode
+        require(stat.S_ISREG(mode) or stat.S_ISDIR(mode), "Unsupported file or link in backup")
+    # Opening a WAL database as root can leave root-owned sidecars. Check a scratch copy.
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+        for suffix in ("", "-wal", "-journal"):
+            src = root / (DB + suffix)
+            if src.exists():
+                shutil.copyfile(src, Path(tmp) / src.name)
+        db = sqlite3.connect((Path(tmp) / "db.sqlite3").as_uri() + "?mode=rw", uri=True)
+        try:
+            require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)], "Database check failed")
+        finally:
+            db.close()
+
+
+def activate(work, target):
+    save = Path(tempfile.mkdtemp(dir=APP.parent, prefix=".pxs-vw-backup-"))
+    old, new = save / "original", save / "next"
+    print("Keep this private recovery directory:", save, flush=True)
+    shutil.copy2(UNIT, save / UNIT.name)
+    try:
+        service("stop")
+        step("Copying the installation and checking SQLite integrity")
+        run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
+        check_copy(new)
+        shutil.copyfile(work / "vaultwarden", new / BIN)
+        (new / BIN).chmod(0o755)
+        shutil.rmtree(new / WEB)
+        shutil.copytree(work / WEB, new / WEB)
+        run("chmod", "-R", "a+rX", new / WEB)
+        step("Switching versions and checking service health")
+        APP.rename(old)
+        new.rename(APP)
+        service("start")
+        healthy(45)
+        require(installed() == target, "Activated versions did not match")
+    except BaseException:
+        if old.exists():
+            service("stop")
+            if APP.exists():
+                APP.rename(save / "failed")
+            old.rename(APP)
+        service("start")
+        healthy(45)
+        print("Original installation restarted. Check the recovery directory before retrying.")
+        raise
+    print("Local health check passed. Original retained at", old)
+
+
+def paint(code, label):
+    if sys.stdout.isatty() and os.getenv("TERM") != "dumb" and "NO_COLOR" not in os.environ:
+        return f"\033[{code}m{label}\033[0m"
+    return label
+
+
+def step(label):
+    print("  " + paint("1;36", "➜") + "  " + label, flush=True)
+
+
+def done(label):
+    print("  " + paint("1;32", "✔") + "  " + label, flush=True)
+
+
+def menu(app="vaultwarden"):
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "Open an interactive console or use --check")
+    title = NAMES[app]
+    print(paint("1;36", "\n  ╭" + "─" * 54 + "╮\n  │  " +
+                f"{title:<28} ProxmoxScripts v0.3 lab│\n  ╰" + "─" * 54 + "╯"))
+    print(paint("1;34", f"\n  📋  {title} Update Options\n"))
+    labels = ("Update " + title + (" and Web Vault" if app == "vaultwarden" else ""),
+              "Check for approved updates only",
+              "Update system packages and restart service",
+              "Set admin token for invitations" if app == "vaultwarden" else "Check local service health")
+    if app == "haos":
+        labels = ("Update Home Assistant OS", "Check OS and Core versions",
+                  "Update Home Assistant Core", "Create a Home Assistant backup")
+    for number, label in enumerate(labels, 1):
+        print("    " + paint("1;36", f"{number})") + " " + label)
+    print("    " + paint("1;36", "0)") + " Exit\n")
+    while True:
+        choice = input("  Select [1] or q to quit > ").strip().lower() or "1"
+        if choice in ("0", "q"):
+            return "0"
+        if choice in ("1", "2", "3", "4"):
+            return choice
+        print("  Choose 1–4 or 0 to exit.")
+
+
+def packages():
+    print("  Use a tested backup. Package updates have no automatic rollback.")
+    if input("  Upgrade Debian packages and restart Vaultwarden? [y/N] ").strip().lower() != "y":
+        print("  Cancelled.")
+        return
+    step("Refreshing Debian package indexes")
+    run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+    step("Upgrading Debian packages")
+    run("apt-get", "upgrade", "-y", stream=True, limit=3600)
+    step("Restarting Vaultwarden")
+    service("restart")
+    healthy(45)
+    done("Debian packages updated. Vaultwarden is healthy.")
+
+
+def replace_env(path, data):
+    info = path.stat()
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        new = Path(tmp) / ".env"
+        new.write_bytes(data)
+        os.chown(new, info.st_uid, info.st_gid)
+        new.chmod(stat.S_IMODE(info.st_mode))
+        new.replace(path)
+
+
+def admin_token():
+    import getpass
+    import warnings
+    require(not (Path("/var/lib/vaultwarden/config.json") if ALPINE else APP / "data/config.json").exists(),
+            "Saved settings take precedence. Change your token in the admin panel.")
+    path = Path("/etc/conf.d/vaultwarden") if ALPINE else APP / ".env"
+    require(path.resolve() == path and path.stat().st_uid == 0, "Unsafe token configuration")
+    prefix = b"export " if ALPINE else b""
+    original = path.read_bytes()
+    require(len(re.findall(rb"(?m)^" + prefix + rb"ADMIN_TOKEN=", original)) == 1, "Expected one ADMIN_TOKEN entry")
+    print("  Saving a token restarts Vaultwarden. Leave blank to cancel.")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        token = getpass.getpass("  New admin token (at least 24 characters) > ")
+        if not token:
+            print("  Cancelled.")
+            return
+        require(len(token) >= 24, "Token too short")
+        require(token == getpass.getpass("  Repeat admin token > "), "Tokens did not match")
+    digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
+                 "-e", data=token.encode()).strip()
+    del token
+    require(digest.startswith(b"$argon2id$") and b"\n" not in digest, "Invalid token hash")
+    changed = re.sub(rb"(?m)^" + prefix + rb"ADMIN_TOKEN=.*$", lambda _: prefix + b"ADMIN_TOKEN='" + digest + b"'", original)
+    require(path.read_bytes() == original, "Settings changed. Retry.")
+    step("Saving the token hash and restarting Vaultwarden")
+    replace_env(path, changed)
+    try:
+        service("restart")
+        healthy(45)
+    except BaseException:
+        replace_env(path, original)
+        service("restart")
+        healthy(45)
+        raise
+    done("Admin token saved. Vaultwarden is healthy.")
+
+
+def install_menu(folder):
+    upper, lower = folder / "Update", folder / "update"
+    content = Path(__file__).read_bytes()
+    sha = hashlib.sha256(content).hexdigest()
+    # Content-addressed payload keeps an existing menu working until the final rename.
+    payload = folder / (".pxs-" + sha + ".py")
+    runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
+              f"echo '{sha}  /usr/local/bin/{payload.name}' | sha256sum -c - >/dev/null\n"
+              f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
+    previous = {"214e364f1e3273b23cfc13c5da947a85adc2eb2c9be73868295bf02b559bf42f",
+                "1de2636e129b8155450edccbc14a50b71049959e4abcd3645a90f24f4d62e672"}
+    require(not upper.is_symlink() and (not upper.exists() or (upper.is_file() and
+            (upper.read_bytes() == runner or hashlib.sha256(upper.read_bytes()).hexdigest() in previous))),
+            "An unrelated local Update already exists. Leaving both commands unchanged.")
+    linked = lower.is_symlink() and lower.readlink() == Path("Update")
+    require(linked or not os.path.lexists(lower),
+            "An unrelated local update already exists. Leaving both commands unchanged.")
+    require(not payload.is_symlink() and (not payload.exists() or payload.read_bytes() == content),
+            "Existing updater payload failed integrity check")
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        staged = Path(tmp) / "payload"
+        staged.write_bytes(content)
+        staged.chmod(0o600)
+        staged.replace(payload)
+        new = Path(tmp) / "menu"
+        new.write_bytes(runner)
+        new.chmod(0o700)
+        if not linked:
+            lower.symlink_to("Update")
+        try:
+            new.replace(upper)
+        except BaseException:
+            if not linked:
+                lower.unlink()
+            raise
+    require(upper.read_bytes() == runner and lower.resolve() == upper and payload.read_bytes() == content,
+            "Menu installation incomplete")
+    done("Installed the shared update menu in /usr/local/bin")
+
+
+NAMES = {
+    "adguard": "AdGuard Home", "calibre-web-automated": "Calibre-Web-Automated",
+    "docker": "Docker Engine", "haos": "Home Assistant OS", "jellyfin": "Jellyfin",
+    "mqtt": "Mosquitto MQTT", "nginxproxymanager": "Nginx Proxy Manager",
+    "vaultwarden": "Vaultwarden", "zigbee2mqtt": "Zigbee2MQTT",
+}
+APT = {
+    "docker": ("docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"),
+    "mqtt": ("mosquitto", "mosquitto-clients"),
+    "jellyfin": ("jellyfin", "jellyfin-server", "jellyfin-web", "jellyfin-ffmpeg8"),
+}
+APK = {"zigbee2mqtt": ("zigbee2mqtt", "zigbee2mqtt-openrc"),
+       "vaultwarden": ("vaultwarden", "vaultwarden-openrc", "vaultwarden-web-vault")}
+KEY_HASH = {
+    "docker": "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570",
+    "jellyfin": "a0cde241ae297fa6f0265c0bf15ce9eb9ee97c008904a59ab367a67d59532839",
+    "mqtt": "dc76d16438b81587e43578245fa657d621d5e1cdf17a8f449992ab8da9ced8cc",
+}
+SERVICES = {"mqtt": "mosquitto", "nginxproxymanager": "npm", "adguard": "AdGuardHome"}
+ALPINE = Path("/etc/alpine-release").is_file()
+CWA = "calibre-web-automated"
+NPM = "nginxproxymanager"
+Z2M = "zigbee2mqtt"
+PROJECT = "Nattkryper/ProxmoxScripts"
+
+
+def detect():
+    require(not Path("/usr/bin/pveversion").exists() and not Path("/usr/sbin/qm").exists(),
+            "Use the guest console. Never install a guest updater on Proxmox.")
+    marker = Path("/usr/bin/update")
+    if marker.exists():
+        match = re.fullmatch(r"#!/bin/bash -p\nexec /bin/bash -p /opt/proxmoxscripts/([0-9a-f]{64})"
+                             r"/pilot\.sh \1 update-([a-z0-9-]+)\n", marker.read_text())
+        require(match and match[2] in NAMES and match[2] not in ("docker", "haos"),
+                "Unrecognized guest entrypoint")
+        app = match[2]
+    else:
+        require(Path("/etc/apt/sources.list.d/docker.sources").is_file()
+                and Path("/etc/docker/daemon.json").is_file(), "No supported guest detected")
+        app = "docker"
+    osinfo = platform.freedesktop_os_release()
+    if ALPINE:
+        require(app in (*APK, "adguard") and osinfo["ID"] == "alpine", "Unsupported Alpine app")
+    else:
+        allowed = {"debian:trixie"}
+        if app in ("docker", "jellyfin"):
+            allowed.add("ubuntu:noble")
+        if app == "docker":
+            allowed.update(("debian:bookworm", "ubuntu:jammy", "ubuntu:resolute"))
+        require(osinfo["ID"] + ":" + osinfo["VERSION_CODENAME"] in allowed, "Unsupported OS")
+    return app
+
+
+def unit(app, action):
+    if ALPINE:
+        run("rc-service", app if app != "adguard" else "adguardhome", action)
+    else:
+        run("systemctl", "is-active" if action == "status" else action, SERVICES.get(app, app))
+
+
+def health(app):
+    for retry in range(20):
+        try:
+            if app != CWA:
+                unit(app, "status")
+            if app == NPM:
+                unit("openresty", "status")
+            if app == "docker":
+                run("docker", "info", limit=10)
+            elif app in ("jellyfin", CWA, NPM):
+                addr = {"jellyfin": "8096/health", CWA: "8083/", NPM: "81/"}[app]
+                run("curl", "-qfsS", "--noproxy", "*", "--max-time", "3", "-o", "/dev/null",
+                    "http://127.0.0.1:" + addr)
+            elif app == "vaultwarden":
+                healthy()
+            else:
+                time.sleep(2)
+                unit(app, "status")
+            return
+        except RuntimeError:
+            if retry == 19:
+                raise
+            time.sleep(2)
+
+
+def confirm(label):
+    require(sys.stdin.isatty(), "Interactive confirmation required")
+    print("  Use an isolated clone with a tested backup. Services may restart.")
+    if input("  " + label + " [y/N] ").strip().lower() == "y":
+        return True
+    print("  Cancelled.")
+    return False
+
+
+def apt_source(app):
+    osinfo = platform.freedesktop_os_release()
+    family, suite = osinfo["ID"], osinfo["VERSION_CODENAME"]
+    uri = {"docker": "https://download.docker.com/linux/" + family,
+           "mqtt": "https://repo.mosquitto.org/debian",
+           "jellyfin": "https://repo.jellyfin.org/" + family}[app]
+    key = Path("/etc/apt/keyrings") / (app + (".gpg" if app == "mqtt" else ".asc"))
+    source = Path("/etc/apt/sources.list.d") / (app + ".sources")
+    extra = "main\n"
+    if app == "docker":
+        arch = run("dpkg", "--print-architecture").decode().strip()
+        extra = f"stable\nArchitectures: {arch}\n"
+    expected = f"Types: deb\nURIs: {uri}\nSuites: {suite}\nComponents: {extra}Signed-By: {key}\n"
+    require(not key.is_symlink() and not source.is_symlink() and source.read_text() == expected
+            and hashlib.sha256(key.read_bytes()).hexdigest() == KEY_HASH[app],
+            "Repository or signing key changed. Review the vendor source before continuing.")
+    done("Vendor repository and signing key match the installer")
+    return uri
+
+
+def package_update(app, check=False, system=False):
+    if system and not confirm("Upgrade system packages, including packaged applications?"):
+        return
+    step("Refreshing signed package indexes")
+    if ALPINE:
+        run("apk", "update", stream=True)
+        names = () if system else APK[app]
+        for name in names:
+            run("apk", "info", "-e", name)
+        command = ["apk", "upgrade", *names]
+        run(*command, "--simulate", stream=True)
+    else:
+        uri = apt_source(app) if app in APT else None
+        run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+        command = ["apt-get", "--no-remove", "upgrade"]
+        if uri and not system:
+            command = ["apt-get", "--no-remove", "install", "--only-upgrade"]
+            for name in APT[app]:
+                actual = run("dpkg-query", "-W", "-f=${Status}", name)
+                require(actual.endswith(b" installed"), "Package missing: " + name)
+                policy = run("apt-cache", "policy", name).decode()
+                candidate = re.search(r"(?m)^\s*Candidate:\s+(\S+)", policy)
+                require(candidate and re.fullmatch(r"[a-zA-Z0-9.+:~-]+", candidate[1]),
+                        "Missing package candidate: " + name)
+                target = candidate[1]
+                current = run("dpkg-query", "-W", "-f=${Version}", name).decode()
+                print(f"  {name}   {current} → {target}")
+                if current != target:
+                    run("dpkg", "--compare-versions", target, "gt", current)
+                    block = re.search(r"(?m)^ *(?:\*\*\* )?" + re.escape(target)
+                                      + r" +\d+\n((?: +\d+ .+\n?)+)", policy)
+                    require(block and all(line.split()[1].rstrip("/") == uri
+                                          for line in block[1].splitlines()),
+                            "Unexpected candidate origin for " + name)
+                    command.append(name + "=" + target)
+            if len(command) == 4:
+                done("All application packages are current in the configured repository.")
+                return
+        run(*command, "--simulate", stream=True)
+    if check or (not system and not confirm("Install these package updates without automatic rollback?")):
+        return
+    run(*command, stream=True, limit=3600)
+    if app != CWA:
+        unit(app, "restart")
+    health(app)
+    done("Package operation completed. Local health check passed.")
+
+
+def haos(vmid, mac, check):
+    require(re.fullmatch("[1-9][0-9]{2,8}", vmid)
+            and re.fullmatch(r"(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}", mac), "Invalid VM identity")
+
+    def ha(*args):
+        config = run("qm", "config", vmid).decode()
+        require(re.search(r"^net0: .*?(?:virtio|macaddr)=" + re.escape(mac) + r"(?:,|$)",
+                          config, re.I | re.M), "VM network identity changed")
+        response = json.loads(run("qm", "guest", "exec", vmid, "--timeout", "600",
+                                  "--", "/usr/bin/ha", *args, limit=620))
+        require(response.get("exited") and response.get("exitcode") == 0,
+                "Guest agent or HA CLI unavailable. Check Settings → System → Updates before retrying.")
+        return response.get("out-data", "")
+
+    choice = "2" if check else menu("haos")
+    if choice == "0":
+        return
+    for section in ("os", "core"):
+        info = ha(section, "info")
+        versions = dict(re.findall(r'(?m)^(version|version_latest): "?([0-9.]+)"?\s*$', info))
+        require("version" in versions, "Cannot verify Home Assistant version via guest agent")
+        print(f"  VM {vmid}  {section}  {versions['version']}  latest {versions.get('version_latest', 'unknown')}")
+    if choice == "2":
+        return
+    part = {"1": "os", "3": "core", "4": "backups"}[choice]
+    if confirm(f"Run native Home Assistant {part} operation on VM {vmid}?"):
+        ha(part, "new" if part == "backups" else "update")
+        done("Native command returned successfully. Verify completion in Home Assistant after restart.")
+
+
+ROOTS = {"adguard": Path("/opt/AdGuardHome"), Z2M: Path("/opt/zigbee2mqtt"),
+         NPM: Path("/app"), CWA: Path("/srv/cwa")}
+IMAGE = "docker.io/crocodilestick/calibre-web-automated@sha256:"
+BASELINE = {"adguard": "1.0.2", NPM: "2.17.1", Z2M: "2.14.4",
+            CWA: "5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679"}
+
+
+def digest(value):
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
+
+
+def catalog(work, app, current, path):
+    # A fresh-install signature is never authority for a migration.
+    if path:
+        raw = path.read_bytes()
+        sig = Path(str(path) + ".sig")
+        tag = None
+    else:
+        download(f"https://api.github.com/repos/{PROJECT}/releases/latest", work / "release", 2**20)
+        hint = json.loads((work / "release").read_bytes())
+        tag = hint["tag_name"]
+        require(re.fullmatch(r"v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", tag)
+                and hint["draft"] is False and hint["prerelease"] is False
+                and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
+                "Invalid updater release hint")
+        baseline = tag == "v0.2.0"
+        name = "manifest.json" if baseline else "updates.json"
+        base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}"
+        sig = work / "signature"
+        download(base, work / "metadata", 2**20)
+        download(base + ".sig", sig, 16384)
+        raw = (work / "metadata").read_bytes()
+    signers = work / "allowed_signers"
+    signers.write_text(OWNER + "\n")
+    install_only = tag == "v0.2.0"
+    namespace = "proxmoxscripts-release" if install_only else "proxmoxscripts-updates-v1"
+    run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
+        "-n", namespace, "-s", sig, data=raw)
+    if install_only:
+        require(hashlib.sha256(raw).hexdigest() ==
+                "4856aef992ad29341f54fe36ab3faac47669a699f5e2929ff2995f976cba983e",
+                "Unexpected installation manifest")
+        done("Verified the v0.2.0 installation record. No migration was authorized.")
+        print("  Installation baseline:", BASELINE[app], "  Upstream freshness unknown.")
+        return None
+    doc = json.loads(raw)
+    require(isinstance(doc, dict) and isinstance(doc.get("transitions"), list)
+            and set(doc) == {"project", "release", "transitions"} and doc["project"] == PROJECT
+            and re.fullmatch(r"v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", doc["release"])
+            and (tag is None or doc["release"] == tag), "Wrong update scope")
+    require(tuple(map(int, doc["release"][1:].split("."))) >= (0, 3, 0), "Old catalog version")
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+    matches = [x for x in doc["transitions"] if x["app"] == app and x["arch"] == arch
+               and x["from"] == current and x["os"] == ("alpine" if ALPINE else "debian")]
+    if not matches:
+        done("Signed catalog verified. No approved transition from this installation.")
+        return None
+    row, = matches
+    require(set(row) == {"app", "arch", "os", "from", "to", "sha256"} and digest(row["sha256"]),
+            "Invalid upgrade record")
+    if app == CWA:
+        require(digest(current) and current != row["sha256"] and row["to"] == row["sha256"],
+                "Invalid image transition")
+    else:
+        require(version(row["to"]) > version(current), "Refusing downgrade or reinstall")
+    if app == CWA:
+        # Store the signed source digest with the application. Never reactivate a previous image.
+        history = ROOTS[app] / ".pxs-history"
+        require(not history.is_symlink() and (not history.exists()
+                or target_unused(history, row["sha256"])), "Refusing an earlier CWA image")
+    done(f"Owner-approved transition to {row['to']}")
+    return row
+
+
+def target_unused(history, target):
+    previous = history.read_text().splitlines()
+    return all(digest(item) for item in previous) and target not in previous
+
+
+def current_version(app, root):
+    if app == CWA:
+        info = json.loads(run("docker", "inspect", CWA))[0]
+        host = info["HostConfig"]
+        require(host["RestartPolicy"]["Name"] == "unless-stopped"
+                and host["NetworkMode"] in ("bridge", "default")
+                and host["PortBindings"] == {"8083/tcp": [{"HostIp": "", "HostPort": "8083"}]}
+                and {"PUID=1000", "PGID=1000", "TZ=Etc/UTC"} <= set(info["Config"]["Env"]),
+                "Customized container. Review its settings before migrating.")
+        ref = info["Config"]["Image"]
+        require(info["State"]["Running"] and ref.startswith(IMAGE) and digest(ref[len(IMAGE):])
+                and info["Image"] == run("docker", "image", "inspect", "--format", "{{.Id}}", ref).decode().strip()
+                and not info["HostConfig"]["Privileged"]
+                and sorted((m["Source"], m["Destination"], m["RW"]) for m in info["Mounts"]) ==
+                sorted((str(root / name), path, True) for name, path in
+                       (("config", "/config"), ("ingest", "/cwa-book-ingest"), ("library", "/calibre-library"))),
+                "Expected original running CWA container and mounts")
+        return ref[len(IMAGE):]
+    if app == "adguard":
+        result = run(root / "AdGuardHome", "--version")
+        match = re.search(rb"\bv([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", result)
+        require(match, "Unrecognized AdGuard Home version")
+        value = match[1].decode()
+    else:
+        value = json.loads((root / "package.json").read_bytes())["version"]
+    version(value)
+    return value
+
+
+def node_build(work, app, src, tag):
+    # Preserve the reviewed toolchain and frozen dependency policies of the two installers.
+    account = "pxsbuild" + secrets.token_hex(5)
+    home = work / "home"
+    home.mkdir()
+    work.chmod(0o711)
+    run("useradd", "--system", "-M", "-U", "-s", "/usr/sbin/nologin", account)
+    def node(cwd, *args):
+        run("systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+            "-p", "User=" + account, "-p", "NoNewPrivileges=yes", "-p", "ProtectSystem=strict",
+            "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes", "-p", "RuntimeMaxSec=3600",
+            "-p", f"ReadWritePaths={src} {home}", "-p", f"InaccessiblePaths={ROOTS[app]} -/data -/etc/letsencrypt",
+            "--working-directory=" + str(cwd), "/usr/bin/env", "-i", f"HOME={home}",
+            "PATH=/opt/node/bin:/opt/pnpm/bin:/usr/bin:/bin", "CI=true", "NO_UPDATE_NOTIFIER=1",
+            "YARN_DISABLE_SELF_UPDATE_CHECK=true", "NODE_OPTIONS=--max_old_space_size=2048",
+            "npm_config_nodedir=/opt/node", "npm_config_package_import_method=copy", "node", *args, limit=3700, stream=True)
+    try:
+        if app == NPM:
+            for part in ("backend", "frontend"):
+                package = src / part / "package.json"
+                meta = json.loads(package.read_bytes())
+                meta["version"] = tag
+                package.write_text(json.dumps(meta))
+        run("chown", "-R", account, home, src)
+        if app == Z2M:
+            pnpm = "/opt/pnpm/bin/pnpm.mjs"
+            node(src, pnpm, "install", "--frozen-lockfile")
+            node(src, pnpm, "run", "build")
+            require((src / "dist/.hash").is_file() and (src / "dist/controller.js").is_file(), "Incomplete build")
+        else:
+            front, back = src / "frontend", src / "backend"
+            yarn = "/opt/yarn/bin/yarn.js"
+            for part in (front, back):
+                node(part, yarn, "install", "--frozen-lockfile", "--ignore-scripts", "--non-interactive")
+            node(front, yarn, "locale-compile")
+            node(front, yarn, "build")
+            for module in ("better-sqlite3", "sqlite3"):
+                node(back / "node_modules" / module,
+                     "/opt/node/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js",
+                     "rebuild", "--nodedir=/opt/node")
+            node(back, "-e", 'require("better-sqlite3")(":memory:").close(); require("sqlite3"); require("bcrypt")')
+    finally:
+        work.chmod(0o700)
+        run("userdel", account)
+    run("chown", "-Rh", "root:root", src)
+    run("chmod", "-R", "a+rX", src)
+    # Do not follow build-produced links while preparing the root-owned deployment.
+    for file in src.rglob("*"):
+        if file.is_symlink():
+            require(file.resolve().is_relative_to(src) and not os.path.isabs(os.readlink(file)),
+                    "Build link outside staged tree")
+        else:
+            require(file.is_dir() or (file.is_file() and file.stat().st_nlink == 1), "Unsafe build file")
+    if app == Z2M:
+        require(json.loads((src / "package.json").read_bytes())["version"] == tag, "Wrong Zigbee2MQTT version")
+        require(not (src / "data").is_symlink(), "Unexpected data link")
+        if (src / "data").exists():
+            shutil.rmtree(src / "data")
+        return src
+    require(not any(p.is_symlink() for p in src.rglob("*") if "node_modules" not in p.parts),
+            "Unexpected proxy build link")
+    shutil.copytree(front / "dist", back / "frontend", symlinks=True)
+    shutil.copytree(front / "public/images", back / "frontend/images", dirs_exist_ok=True, symlinks=True)
+    (back / "config/default.json").unlink(missing_ok=True)
+    shutil.copy2(ROOTS[app] / "config/production.json", back / "config/production.json")
+    for file, before, after in (
+        ("index.js", "app.listen(3000, ()", 'app.listen(3000, "127.0.0.1", ()'),
+        ("internal/user.js", 'import gravatar from "gravatar";',
+         'const gravatar = { url: () => "/images/default-avatar.jpg" };')):
+        path = back / file
+        text = path.read_text()
+        require(text.count(before) == 1, "Privacy patch requires review")
+        path.write_text(text.replace(before, after))
+    return back
+
+
+def deploy(app, root, candidate, target):
+    save = Path(tempfile.mkdtemp(prefix=".pxs-save-", dir=root.parent))
+    old = save / "original"
+    held = CWA + "-" + save.name.lstrip(".")
+    print("  Retain private recovery directory", save, flush=True)
+    try:
+        if app == CWA:
+            run("docker", "stop", CWA)
+        else:
+            unit(app, "stop")
+        if app == NPM:
+            run("cp", "-a", "--reflink=auto", "/data", save / "data", limit=1800)
+        if app in ("adguard", CWA):
+            run("cp", "-a", "--reflink=auto", root, save / "next", limit=1800)
+            if app == "adguard":
+                (save / "next/AdGuardHome").unlink()
+                shutil.copyfile(candidate / "AdGuardHome", save / "next/AdGuardHome")
+                (save / "next/AdGuardHome").chmod(0o755)
+            else:
+                history = save / "next/.pxs-history"
+                require(not history.is_symlink(), "Invalid CWA history")
+                with history.open("a") as record:
+                    record.write(candidate + "\n")
+                run("docker", "rename", CWA, held)
+                (save / "held").write_text(held)
+            candidate = save / "next"
+        if app == Z2M:
+            run("cp", "-a", "--reflink=auto", root / "data", candidate / "data", limit=1800)
+        root.rename(old)
+        candidate.rename(root)
+        if app == CWA:
+            run("docker", "run", "-d", "--name", CWA, "--restart", "unless-stopped", "--pull=never",
+                "-e", "PUID=1000", "-e", "PGID=1000", "-e", "TZ=Etc/UTC",
+                "-v", "/srv/cwa/config:/config", "-v", "/srv/cwa/ingest:/cwa-book-ingest",
+                "-v", "/srv/cwa/library:/calibre-library", "-p", "8083:8083", IMAGE + target)
+        else:
+            unit(app, "start")
+        health(app)
+        require(current_version(app, root) == target, "Unexpected version after restart")
+    except BaseException:
+        if old.exists():
+            if app == CWA:
+                if run("docker", "ps", "-aq", "--filter", "name=^/calibre-web-automated$").strip():
+                    run("docker", "rename", CWA, held + "-failed")
+                    run("docker", "update", "--restart=no", held + "-failed")
+                    run("docker", "stop", held + "-failed")
+            else:
+                unit(app, "stop")
+            if root.exists():
+                root.rename(save / "failed")
+            old.rename(root)
+            if app == NPM:
+                Path("/data").rename(save / "failed-data")
+                (save / "data").rename("/data")
+        if app == CWA:
+            if (save / "held").exists():
+                run("docker", "rename", held, CWA)
+            run("docker", "start", CWA)
+        else:
+            unit(app, "start")
+        health(app)
+        done("Original installation restarted. Inspect the recovery directory.")
+        raise
+    done("Verified the new version and local service. Keep the backup private.")
+
+
+def migration(app, opts):
+    root = ROOTS[app]
+    require(root.resolve() == root and root.is_dir() and not root.is_mount(), "Expected stock guest layout")
+    health(app)
+    current = current_version(app, root)
+    done(f"Installed    {NAMES[app]}  ·  {current}")
+    step("Checking for a YubiKey-approved upgrade")
+    with tempfile.TemporaryDirectory(dir=root.parent, prefix=".pxs-stage-") as tmp:
+        work = Path(tmp)
+        row = catalog(work, app, current, opts.approved)
+        if not row or opts.check:
+            return
+        target = row["to"]
+        if not confirm("Stage the verified upgrade and restart?"):
+            return
+        paths = [root] + ([Path("/data")] if app == NPM else [])
+        mounts = [l.split()[4] for l in Path("/proc/self/mountinfo").read_text().splitlines()]
+        for p in paths:
+            require(p.resolve() == p and p.stat().st_dev == work.stat().st_dev
+                    and not any(m == str(p) or m.startswith(str(p) + "/") for m in mounts),
+                    "Custom mount requires manual migration")
+        if app == Z2M:
+            require((root / "data").resolve() == root / "data", "Custom data link")
+        if app == NPM:
+            config = json.loads((root / "config/production.json").read_bytes())
+            require(config["database"]["knex"]["connection"]["filename"] == "/data/database.sqlite"
+                    and Path("/data/database.sqlite").is_file() and not Path("/data/database.sqlite").is_symlink(),
+                    "Expected local SQLite")
+        candidate = work / "source"
+        if app == CWA:
+            run("docker", "pull", IMAGE + target, stream=True, limit=1800)
+        else:
+            url = {
+                "adguard": f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz",
+                Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
+                NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
+            }[app]
+            download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
+            unpack(work / "source.tar.gz", candidate)
+            if app != "adguard":
+                candidate = node_build(work, app, candidate, target)
+        require(current_version(app, root) == current, "Installation changed during staging")
+        size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
+        require(shutil.disk_usage(root).free > size + (128 << 20), "Insufficient backup space")
+        deploy(app, root, current if app == CWA else candidate, target)
+
+
+def dispatch(opts):
+    if opts.haos:
+        require(not opts.approved and not opts.install and not getattr(opts, "provision", False), "Host mode is for Home Assistant only")
+        return haos(*opts.haos, opts.check)
+    app = detect()
+    if opts.install or getattr(opts, "provision", False):
+        require(not opts.approved and not opts.check, "Run setup by itself")
+        if app in APT:
+            apt_source(app)
+        if app == "vaultwarden" and not ALPINE:
+            layout()
+        if opts.install:
+            # Migrating an existing guest requires a complete preview before changing its menu.
+            preview = argparse.Namespace(haos=None, install=False, check=True, approved=None)
+            dispatch(preview)
+        folder = Path("/usr/local/bin")
+        folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+        require(folder.resolve() == folder and not folder.stat().st_mode & 0o022 and folder.stat().st_uid == 0,
+                "Unsafe /usr/local/bin permissions")
+        install_menu(folder)
+        return
+    if opts.approved:
+        require(not ALPINE or app == "adguard", "APK does not accept manifests")
+        require(app not in APT, "APT does not accept manifests")
+    elif not opts.check:
+        choice = menu(app)
+        if choice == "0":
+            return
+        if choice in ("3", "4"):
+            if app == "vaultwarden" and not ALPINE:
+                layout()
+                healthy()
+                if choice == "3":
+                    return packages()
+                return admin_token()
+            if choice == "3":
+                return package_update(app, system=True)
+            if app == "vaultwarden":
+                return admin_token()
+            health(app)
+            done("Local service check passed.")
+            return
+        opts.check = choice == "2"
+    if app in APT or (ALPINE and app in APK):
+        return package_update(app, opts.check)
+    if app == "vaultwarden":
+        return execute(opts, Path("/opt"))
+    return migration(app, opts)
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--check", action="store_true", help="check without installing an update")
+    args.add_argument("--approved", type=Path, help="local owner-signed migration manifest")
+    setup = args.add_mutually_exclusive_group()
+    setup.add_argument("--install", action="store_true", help="check an existing guest and install the menu")
+    setup.add_argument("--provision", action="store_true", help=argparse.SUPPRESS)
+    args.add_argument("--haos", nargs=2, metavar=("VMID", "MAC"), help="dedicated Proxmox HAOS guest")
+    opts = args.parse_args()
+    import fcntl
+    require(os.geteuid() == 0, "Run as root")
+    os.umask(0o022)
+    if opts.approved:
+        opts.approved = opts.approved.resolve()
+    os.chdir("/")
+    lock = open("/run/pxs-vaultwarden.lock", "a")  # Also exclude the previous standalone lab.
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    dispatch(opts)
+
+
+def execute(opts, staging):
+    for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
+        require(shutil.which(cmd, path=ENV["PATH"]), "Missing dependency: " + cmd)
+    require(shutil.disk_usage(staging).free > 1 << 30, "Need 1 GiB free for staging")
+    step("Checking service configuration and local health")
+    layout()
+    healthy()
+    local = installed()
+    done(f"Installed    Vaultwarden {local[0]}  ·  Web Vault {local[1]}")
+    with tempfile.TemporaryDirectory(dir=staging, prefix=".pxs-vw-stage-") as folder:
+        work = Path(folder)
+        target = stage(work, local, opts.approved)
+        if target == local:
+            done("Already at the verified versions. No changes.")
+            return
+        if opts.check:
+            done("Upgrade available. Check only. No changes.")
+            return
+        require(sys.stdin.isatty(), "Interactive confirmation required")
+        print("Lab update with downtime. Use an isolated clone with a tested backup and no clients.")
+        if input("Type the target server version to proceed: ") != target[0]:
+            print("Cancelled.")
+            return
+        space()
+        if local[0] != target[0]:
+            require(shutil.disk_usage(APP).free > 6 << 30, "Need 6 GiB free for build")
+            step("Verifying the Rust toolchain and compiling Vaultwarden")
+            build(work, target[0])
+        else:
+            shutil.copyfile(APP / BIN, work / "vaultwarden")
+        layout()
+        healthy()
+        require(installed() == local, "Installation changed during staging")
+        space()
+        step("Stopping Vaultwarden for the local backup")
+        activate(work, target)
+
+
+KEYS = {
+    TAG_KEY: """
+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
+""",
+    WEB_KEY: """
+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
+R7LjgUKsgqNdWvGBFxc=
+""",
+}
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Exception, KeyboardInterrupt) as exc:
+        # Never dump configuration, command output, local data paths or passwords.
+        print("Stopped:", str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__,
+              file=sys.stderr)
+        sys.exit(1)

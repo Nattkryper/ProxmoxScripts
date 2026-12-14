@@ -30,7 +30,9 @@ def check(kit, signed):
         # the current lab registry. Never execute files from the extracted tree.
         ref = {"v0.1.0": "0e13c45cd3ba7786d5ebb8473b50978a8dcda3a3",
                "v0.2.0": "335d3b63c725c4e3e1ee8f32d44546049624540d"}[kit.name]
-        added = bundle.ADDED if kit.name == "v0.2.0" else bundle.ADDED - {"upstream/four-lxcs.json"}
+        added = bundle.ADDED - {"updates/guest.py"}
+        if kit.name != "v0.2.0":
+            added -= {"upstream/four-lxcs.json"}
         source = folder / "source"
         source.mkdir()
         tree = subprocess.check_output(["git", "archive", ref], cwd=ROOT)

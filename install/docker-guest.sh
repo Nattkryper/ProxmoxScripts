@@ -15,7 +15,7 @@ esac
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 update --error-on=any
-apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates
+apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3
 base="https://download.docker.com/linux/$ID"
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT
@@ -41,6 +41,7 @@ cat >/etc/docker/daemon.json <<'EOF'
   "log-opts": { "max-size": "10m", "max-file": "3" }
 }
 EOF
+/usr/bin/python3 -I /root/pxs-menu.py --provision
 systemctl enable docker qemu-guest-agent
 if [[ $1 == firstboot ]]; then
   systemctl restart docker

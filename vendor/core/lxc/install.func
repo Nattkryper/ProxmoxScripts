@@ -1387,6 +1387,14 @@ $endif
 EOF
   fi
   write_update_entrypoint || exit 115
+  local guest_menu
+  guest_menu=$(_pxs_file updates/guest.py) || exit 115
+  if [[ -f /etc/alpine-release ]]; then
+    $STD apk add --no-cache python3 openssh-keygen || exit 115
+  else
+    $STD apt-get install -y python3 openssh-client || exit 115
+  fi
+  /usr/bin/python3 -I "$guest_menu" --provision || exit 115
 
   # Inject SSH authorized keys if provided
   if [[ -n "${SSH_AUTHORIZED_KEY:-}" ]]; then

@@ -269,8 +269,9 @@ fi
 DOCKER_PREINSTALLED=no
 [[ $PXS_EXTRA == guest ]] || exit 115
 DOCKER_SETUP=$(_pxs_file "install/$PXS_APP-guest.sh") || exit 115
+GUEST_MENU=$(_pxs_file updates/guest.py) || exit 115
 msg_info "Installing Docker from its signed package repository"
-if virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
+if virt-customize -q -a "$WORK_FILE" --upload "$GUEST_MENU:/root/pxs-menu.py" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
   DOCKER_PREINSTALLED=yes
   msg_ok "Installed Docker"
 else
@@ -304,7 +305,7 @@ msg_ok "Finalized image"
 
 # Create first-boot Docker install script (fallback if virt-customize failed)
 if [ "$DOCKER_PREINSTALLED" = "no" ]; then
-  virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
+  virt-customize -q -a "$WORK_FILE" --upload "$GUEST_MENU:/root/pxs-menu.py" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
   virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/install-docker.service << "DOCKERSERVICE"
 [Unit]
 Description=Install Docker on First Boot

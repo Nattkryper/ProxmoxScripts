@@ -1,0 +1,205 @@
+"""Offline updater tests. No package installation, browser, VM or service calls."""
+from argparse import Namespace
+from contextlib import ExitStack
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "updates"))
+import guest as g
+
+
+class Nine(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.opts = Namespace(haos=None, approved=None, install=False, check=True)
+        self.mock = lambda key: stack.enter_context(patch.object(g, key))
+        self.run = self.mock("run")
+        self.download = self.mock("download")
+        stack.enter_context(patch.object(g, "ALPINE", False))
+
+    def test_routing(self):
+        names = {line.split()[0] for line in (ROOT / "policy/applications.tsv").read_text().splitlines()}
+        self.assertEqual(names, set(g.NAMES))
+        detect = self.mock("detect")
+        menu = self.mock("menu")
+        self.opts.check = False
+        menu.return_value = "2"
+        version = self.mock("execute")
+        packages = self.mock("package_update")
+        signed = self.mock("migration")
+        haos = self.mock("haos")
+        for name in names - {"haos"}:
+            detect.return_value = name
+            g.dispatch(self.opts)
+            menu.assert_called_with(name)
+            self.assertTrue(self.opts.check)
+            self.opts.check = False
+        self.assertEqual(version.call_count, 1)
+        self.assertEqual(packages.call_count, 3)
+        self.assertEqual(signed.call_count, 4)
+        self.opts.haos = ("123", "02:03:04:05:06:07")
+        g.dispatch(self.opts)
+        haos.assert_called_once_with(*self.opts.haos, False)
+        with patch.object(g, "ALPINE", True):
+            for name in g.APK:
+                self.opts.haos = None
+                self.opts.check = True
+                detect.return_value = name
+                g.dispatch(self.opts)
+                packages.assert_called_with(name, True)
+
+    def test_verified_menu_migration(self):
+        self.mock("detect").return_value = "mqtt"
+        self.mock("apt_source")
+        self.opts.check = False
+        self.opts.install = True
+        preview = self.mock("package_update")
+        install = self.mock("install_menu")
+        preview.side_effect = RuntimeError("repository mismatch")
+        with self.assertRaises(RuntimeError):
+            g.dispatch(self.opts)
+        preview.assert_called_once_with("mqtt", True)
+        install.assert_not_called()
+
+    def test_linked_profiles(self):
+        for profile in g.NAMES.keys() - {"docker", "haos"}:
+            marker = "#!/bin/bash -p\nexec /bin/bash -p /opt/proxmoxscripts/" + "a"*64
+            marker += "/pilot.sh " + "a"*64 + " update-" + profile + "\n"
+            with patch.object(Path, "exists", side_effect=[False, False, True]), \
+                    patch.object(Path, "read_text", return_value=marker), \
+                    patch.object(g.platform, "freedesktop_os_release", return_value={
+                        "ID": "debian", "VERSION_CODENAME": "trixie"}):
+                self.assertEqual(g.detect(), profile)
+        with patch.object(Path, "exists", return_value=True), self.assertRaises(RuntimeError):
+            g.detect()
+
+    def test_key_rotation(self):
+        with patch.object(g.platform, "freedesktop_os_release", return_value={
+                "ID": "debian", "VERSION_CODENAME": "trixie"}), \
+                patch.object(Path, "is_symlink", return_value=False), \
+                patch.object(Path, "read_text", return_value="Types: deb\nURIs: https://repo.mosquitto.org/debian\n"
+                             "Suites: trixie\nComponents: main\nSigned-By: " + str(Path("/etc/apt/keyrings/mqtt.gpg")) + "\n"), \
+                patch.object(Path, "read_bytes", return_value=b"changed"), self.assertRaises(RuntimeError):
+            g.apt_source("mqtt")
+
+    def test_apt_preview(self):
+        self.mock("apt_source").return_value = "https://example.org"
+        def runner(cmd, *args, **kw):
+            if cmd == "dpkg-query":
+                return b"install ok installed" if "Status" in args[1] else b"1.0"
+            if cmd == "apt-cache":
+                return b"  Candidate: 2.0\n  Version table:\n     2.0 500\n        500 https://example.org trixie/main amd64 Packages\n"
+        self.run.side_effect = runner
+        for name in g.APT:
+            g.package_update(name, check=True)
+            calls = [c.args for c in self.run.call_args_list if "install" in c.args]
+            self.assertIn("--simulate", calls[-1])
+            self.assertTrue(all(n + "=2.0" in calls[-1] for n in g.APT[name]))
+        g.apt_source.return_value = "https://wrong.example.org"
+        with self.assertRaises(RuntimeError):
+            g.package_update("mqtt", check=True)
+
+    def test_apk_preview(self):
+        with patch.object(g, "ALPINE", True):
+            g.package_update("vaultwarden", check=True)
+        self.assertEqual(self.run.call_args.args, ("apk", "upgrade", *g.APK["vaultwarden"], "--simulate"))
+
+    def test_haos_identity_and_read_only(self):
+        mac = "02:03:04:05:06:07"
+        self.run.return_value = b"net0: virtio=11:22:33:44:55:66,bridge=vmbr0"
+        with self.assertRaises(RuntimeError):
+            g.haos("123", mac, True)
+        self.run.assert_called_once_with("qm", "config", "123")
+        response = json.dumps({"exitcode": 0, "exited": 1, "out-data": "version: 18.4\nversion_latest: 18.5\n"})
+        self.run.side_effect = [f"net0: virtio={mac},bridge=vmbr0".encode(), response] * 2
+        g.haos("123", mac, True)
+        self.assertTrue(all(c.args[-1] == "info" for c in self.run.call_args_list if "exec" in c.args))
+
+    def test_catalog_scope(self):
+        signed = self.root / "updates.json"
+        row = dict(app=g.Z2M, arch="amd64", os="debian", sha256="a" * 64, **{"from": "2.14.4", "to": "2.14.5"})
+        def save():
+            signed.write_text(json.dumps(dict(project=g.PROJECT, release="v0.3.0", transitions=[row])))
+        save()
+        with patch.object(g.platform, "machine", return_value="x86_64"):
+            self.assertEqual(g.catalog(self.root, g.Z2M, "2.14.4", signed), row)
+            self.assertIsNone(g.catalog(self.root, g.NPM, "2.14.4", signed))
+            self.assertIsNone(g.catalog(self.root, g.Z2M, "2.14.5", signed))
+            row["to"] = "2.13.0"
+            save()
+            with self.assertRaises(RuntimeError):
+                g.catalog(self.root, g.Z2M, "2.14.4", signed)
+            self.run.side_effect = RuntimeError("bad signature")
+            with self.assertRaises(RuntimeError):
+                g.catalog(self.root, g.Z2M, "2.14.4", signed)
+        self.download.assert_not_called()
+
+    def test_real_install_only_signature(self):
+        kit = ROOT / "release/v0.2.0"
+        def download(url, path, size):
+            if url.endswith("latest"):
+                path.write_text(json.dumps(dict(tag_name="v0.2.0", draft=False, prerelease=False,
+                                               html_url=f"https://github.com/{g.PROJECT}/releases/tag/v0.2.0")))
+            else:
+                shutil.copyfile(kit / url.split("/")[-1], path)
+        def verify(*args, data):
+            self.assertEqual(args[:3], ("ssh-keygen", "-Y", "verify"))
+            subprocess.run(args, input=data, check=True)
+        self.download.side_effect = download
+        self.run.side_effect = verify
+        self.assertIsNone(g.catalog(self.root, "adguard", "1.0.2", None))
+        self.assertEqual(self.download.call_count, 3)
+
+    def test_archive_integrity_failure(self):
+        with patch.object(g, "ROOTS", {"adguard": self.root / "app"}):
+            g.ROOTS["adguard"].mkdir()
+            self.mock("health")
+            self.mock("current_version").return_value = "1.0.2"
+            self.mock("catalog").return_value = dict(to="1.0.3", sha256="a"*64, arch="amd64")
+            self.mock("confirm").return_value = True
+            deploy = self.mock("deploy")
+            self.opts.check = False
+            self.download.side_effect = RuntimeError("bad digest")
+            with patch.object(Path, "read_text", return_value=""), self.assertRaisesRegex(RuntimeError, "digest"):
+                g.migration("adguard", self.opts)
+            deploy.assert_not_called()
+            self.assertFalse(list(self.root.glob(".pxs-stage-*")))
+
+    def test_adguard_restore(self):
+        app, staged = self.root / "app", self.root / "stage"
+        for folder, value in ((app, "old"), (staged, "new")):
+            folder.mkdir()
+            (folder / "AdGuardHome").write_text(value)
+        (app / "config").write_text("original")
+        self.run.side_effect = lambda *args, **kwargs: shutil.copytree(*args[-2:])
+        self.mock("unit")
+        self.mock("health").side_effect = [RuntimeError("bad start"), None]
+        with self.assertRaises(RuntimeError):
+            g.deploy("adguard", app, staged, "1.0.3")
+        self.assertEqual((app / "AdGuardHome").read_text(), "old")
+        self.assertEqual((app / "config").read_text(), "original")
+
+    def test_install_paths_and_key_material(self):
+        lock = (ROOT / "policy/artifacts.lock").read_text()
+        for name, digest in g.KEY_HASH.items():
+            self.assertIn(digest, (ROOT / "install/docker-guest.sh").read_text() if name == "docker" else lock)
+        self.assertIn(g.BASELINE[g.CWA], lock)
+        self.assertIn("updates/guest.py", (ROOT / "vendor/core/lxc/install.func").read_text())
+        self.assertEqual((ROOT / "vm/docker-vm.sh").read_text().count("$GUEST_MENU:/root/pxs-menu.py"), 2)
+        self.assertIn("--haos", (ROOT / "vm/haos-vm.sh").read_text())
+        self.assertEqual(hashlib.sha256((ROOT / "updates/guest.py").read_bytes()).hexdigest(),
+                         (ROOT / "policy/execution.tsv").read_text().split("updates/guest.py\tsha256 ")[1][:64])
+
+
+if __name__ == "__main__":
+    unittest.main()

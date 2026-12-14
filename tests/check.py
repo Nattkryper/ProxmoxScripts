@@ -35,14 +35,25 @@ def require(ok, msg):
 def inspect(files):
     surface = []
     for name, data in sorted(files.items()):
-        if not name.endswith((".func", ".sh", ".lock", ".tsv")):
+        if not name.endswith((".func", ".sh", ".lock", ".tsv", ".py")):
             continue
+        if name == "updates/guest.py":
+            surface.append(f"{name}\tsha256 {hashlib.sha256(data).hexdigest()}")
         for number, line in enumerate(data.decode().replace("\\\n", " ").splitlines(), 1):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
+            original = line
+            if name == "updates/guest.py":
+                # Only the two fixed release lookups and the signed data directory are allowed.
+                for allowed in ('https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest',
+                                'https://api.github.com/repos/{PROJECT}/releases/latest',
+                                'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}'):
+                    line = line.replace(allowed, "reviewed:" + allowed.split(".com/")[-1])
             require(not DENY.search(line), f"Forbidden construct {name}:{number} {line}")
-            if name.endswith(".tsv") or SENSITIVE.search(line):
+            line = original
+            if (name.endswith(".tsv") or SENSITIVE.search(line) or "python3" in line or
+                    (name.endswith(".py") and "run(" in line)):
                 surface.append(f"{name}\t{line}")
     return "\n".join(surface) + "\n"
 

@@ -59,7 +59,7 @@ install/docker-guest.sh	firstboot) exec >>/var/log/install-docker.log 2>&1 ;;
 install/docker-guest.sh	. /etc/os-release
 install/docker-guest.sh	*) echo "Unsupported Docker package source" >&2; exit 1 ;;
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
-install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates
+install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y qemu-guest-agent curl ca-certificates python3
 install/docker-guest.sh	base="https://download.docker.com/linux/$ID"
 install/docker-guest.sh	curl -q --proto '=https' -fsS --retry 3 "$base/gpg" -o "$key"
 install/docker-guest.sh	install -d -m 0755 /etc/apt/keyrings
@@ -70,6 +70,7 @@ install/docker-guest.sh	apt-get -o Acquire::Retries=3 update --error-on=any
 install/docker-guest.sh	apt-get -o Acquire::Retries=3 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 install/docker-guest.sh	mkdir -p /etc/docker
 install/docker-guest.sh	cat >/etc/docker/daemon.json <<'EOF'
+install/docker-guest.sh	/usr/bin/python3 -I /root/pxs-menu.py --provision
 install/docker-guest.sh	systemctl enable docker qemu-guest-agent
 install/docker-guest.sh	systemctl restart docker
 install/docker-guest.sh	docker info >/dev/null
@@ -94,12 +95,15 @@ install/nginxproxymanager-install.sh	source "${PXS_ROOT:?}/lib/local.func" || ex
 install/nginxproxymanager-install.sh	_cs_source_func lxc/install.func
 install/nginxproxymanager-install.sh	_cs_source_func lib/forge.func
 install/nginxproxymanager-install.sh	$STD apt install -y    apache2-utils    logrotate    build-essential    libpcre2-dev    libssl-dev    zlib1g-dev    certbot    python3-certbot-dns-cloudflare    util-linux    openssl    xz-utils    python3    python3-dev    python3-venv    python3-cffi
+install/nginxproxymanager-install.sh	$STD python3 -m venv --system-site-packages /opt/certbot
+install/nginxproxymanager-install.sh	sed '1c#!/opt/certbot/bin/python3' /usr/bin/certbot >/opt/certbot/bin/certbot
 install/nginxproxymanager-install.sh	pxs_unpack "https://openresty.org/download/openresty-1.31.9.1.tar.gz" /opt/openresty || exit 115
 install/nginxproxymanager-install.sh	$STD make -j"$(nproc)"
 install/nginxproxymanager-install.sh	$STD make install
 install/nginxproxymanager-install.sh	pxs_unpack "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-$arch.tar.xz" /opt/node || exit 115
 install/nginxproxymanager-install.sh	pxs_unpack "https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz" /opt/yarn || exit 115
 install/nginxproxymanager-install.sh	pxs_unpack "https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v2.17.1" /opt/nginxproxymanager || exit 115
+install/nginxproxymanager-install.sh	ln -sf /usr/bin/python3 /usr/bin/python
 install/nginxproxymanager-install.sh	sed -i 's+^daemon+#daemon+g' /opt/nginxproxymanager/docker/rootfs/etc/nginx/nginx.conf
 install/nginxproxymanager-install.sh	cp -r /opt/nginxproxymanager/docker/rootfs/var/www/html/* /var/www/html/
 install/nginxproxymanager-install.sh	cp -r /opt/nginxproxymanager/docker/rootfs/etc/nginx/* /etc/nginx/
@@ -127,7 +131,7 @@ install/nginxproxymanager-install.sh	curl -qfsS --retry 12 --retry-delay 3 --ret
 install/vaultwarden-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/vaultwarden-install.sh	_cs_source_func lxc/install.func
 install/vaultwarden-install.sh	_cs_source_func lib/forge.func
-install/vaultwarden-install.sh	$STD apt install -y      build-essential      xz-utils      pkgconf      libssl-dev      libmariadb-dev-compat      libpq-dev      argon2      openssl      util-linux
+install/vaultwarden-install.sh	$STD apt install -y      git gpgv      build-essential      xz-utils      pkgconf      libssl-dev      libmariadb-dev-compat      libpq-dev      argon2      openssl      util-linux
 install/vaultwarden-install.sh	msg_info "Preparing locked Rust toolchain and Vaultwarden source"
 install/vaultwarden-install.sh	for component in rustc cargo rust-std; do
 install/vaultwarden-install.sh	pxs_unpack "https://static.rust-lang.org/dist/2026-10-15/$component-1.99.1-$triple.tar.xz" "$work/$component" || exit 115
@@ -211,6 +215,167 @@ policy/artifacts.lock	zigbee2mqtt	c332207e738f84b7ccf95d5f21f6fdf10b0dc5b133f0a3
 policy/artifacts.lock	calibre-web-automated	5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679  https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8
 policy/artifacts.lock	zigbee2mqtt	1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz
 policy/artifacts.lock	zigbee2mqtt	e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+updates/guest.py	sha256 2d2a9a4fedc7da45cdbfbeb03f6f65ada5995861d3e7504421619182e09860df
+updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
+updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
+updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
+updates/guest.py	OWNER = "Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMOdYQS1tI34he4IMCgiN7gmQHf39Ew5OqSlyexP3iMzAAAABHNzaDo= ProxmoxScripts-release"
+updates/guest.py	"cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz":
+updates/guest.py	"cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz":
+updates/guest.py	def run(*args, cwd="/", data=None, limit=300, stream=False):
+updates/guest.py	p = subprocess.run(args, cwd=cwd, input=data, env=ENV, timeout=limit,
+updates/guest.py	run("curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
+updates/guest.py	status = run("gpgv", "--keyring", ring, "--status-fd", "1", sig, payload).decode()
+updates/guest.py	run("git", "init", "--bare", "--template=", repo)
+updates/guest.py	run("git", "-c", "fetch.fsckObjects=true", "-c", "http.followRedirects=false",
+updates/guest.py	raw = run("git", "cat-file", "tag", ref, cwd=repo)
+updates/guest.py	require(raw.count(marker) == 1, "Expected one signed Git tag")
+updates/guest.py	run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
+updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", "Nattkryper/ProxmoxScripts",
+updates/guest.py	if member.issym() and parts[1:] == ("Dockerfile",) and dest.name == "source":
+updates/guest.py	f"Fetching Vaultwarden {tag} and checking its Git tag signature")
+updates/guest.py	download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
+updates/guest.py	src = work / "source"
+updates/guest.py	unpack(work / "server.tar", src, "vaultwarden-" + tag if manifest else "source")
+updates/guest.py	settings = (src / "docker/DockerSettings.yaml").read_text()
+updates/guest.py	src = work / "source"
+updates/guest.py	minimum = tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
+updates/guest.py	packages = tomllib.loads((src / "Cargo.lock").read_text())["package"]
+updates/guest.py	if "source" in p:
+updates/guest.py	require(p["source"] == "registry+https://github.com/rust-lang/crates.io-index"
+updates/guest.py	and re.fullmatch("[a-f0-9]{64}", p.get("checksum", "")), "Unapproved Cargo dependency")
+updates/guest.py	for name in ("rustc", "cargo", "rust-std"):
+updates/guest.py	download("https://static.rust-lang.org/dist/2026-10-15/" + archive.name,
+updates/guest.py	run("chmod", "-R", "a+rX", tool, src)
+updates/guest.py	run("useradd", "--system", "-M", "-U", "-s", "/usr/sbin/nologin", user)
+updates/guest.py	run("chown", user, home)
+updates/guest.py	run("systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+updates/guest.py	"cargo", "build", "--locked", "--features", "sqlite,mysql,postgresql",
+updates/guest.py	run("userdel", user)
+updates/guest.py	run("systemctl", action, "vaultwarden.service", limit=150)
+updates/guest.py	code = run("curl", "-qksS", "--max-time", "3", "--noproxy", "*", "-o", "/dev/null",
+updates/guest.py	"-w", "%{http_code}", "https://127.0.0.1:8000/alive")
+updates/guest.py	result = run("runuser", "-u", "vaultwarden", "--", APP / BIN, "--version", cwd=APP).decode()
+updates/guest.py	require(re.fullmatch(r"#!/bin/bash -p\nexec /bin/bash -p /opt/proxmoxscripts/([0-9a-f]{64})"
+updates/guest.py	r"/pilot.sh \1 update-vaultwarden\n", Path("/usr/bin/update").read_text()),
+updates/guest.py	and not run("systemctl", "show", "vaultwarden", "-p", "DropInPaths", "--value").strip()
+updates/guest.py	and run("systemctl", "show", "vaultwarden", "-p", "FragmentPath", "--value").strip()
+updates/guest.py	size = int(run("du", "-sb", APP).split()[0])
+updates/guest.py	run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
+updates/guest.py	run("chmod", "-R", "a+rX", new / WEB)
+updates/guest.py	run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+updates/guest.py	run("apt-get", "upgrade", "-y", stream=True, limit=3600)
+updates/guest.py	digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
+updates/guest.py	runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
+updates/guest.py	f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
+updates/guest.py	"docker": "Docker Engine", "haos": "Home Assistant OS", "jellyfin": "Jellyfin",
+updates/guest.py	APT = {
+updates/guest.py	"docker": ("docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"),
+updates/guest.py	APK = {"zigbee2mqtt": ("zigbee2mqtt", "zigbee2mqtt-openrc"),
+updates/guest.py	"docker": "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570",
+updates/guest.py	SERVICES = {"mqtt": "mosquitto", "nginxproxymanager": "npm", "adguard": "AdGuardHome"}
+updates/guest.py	NPM = "nginxproxymanager"
+updates/guest.py	match = re.fullmatch(r"#!/bin/bash -p\nexec /bin/bash -p /opt/proxmoxscripts/([0-9a-f]{64})"
+updates/guest.py	r"/pilot\.sh \1 update-([a-z0-9-]+)\n", marker.read_text())
+updates/guest.py	require(match and match[2] in NAMES and match[2] not in ("docker", "haos"),
+updates/guest.py	require(Path("/etc/apt/sources.list.d/docker.sources").is_file()
+updates/guest.py	and Path("/etc/docker/daemon.json").is_file(), "No supported guest detected")
+updates/guest.py	app = "docker"
+updates/guest.py	require(app in (*APK, "adguard") and osinfo["ID"] == "alpine", "Unsupported Alpine app")
+updates/guest.py	if app in ("docker", "jellyfin"):
+updates/guest.py	if app == "docker":
+updates/guest.py	run("rc-service", app if app != "adguard" else "adguardhome", action)
+updates/guest.py	run("systemctl", "is-active" if action == "status" else action, SERVICES.get(app, app))
+updates/guest.py	if app == NPM:
+updates/guest.py	if app == "docker":
+updates/guest.py	run("docker", "info", limit=10)
+updates/guest.py	elif app in ("jellyfin", CWA, NPM):
+updates/guest.py	addr = {"jellyfin": "8096/health", CWA: "8083/", NPM: "81/"}[app]
+updates/guest.py	run("curl", "-qfsS", "--noproxy", "*", "--max-time", "3", "-o", "/dev/null",
+updates/guest.py	"http://127.0.0.1:" + addr)
+updates/guest.py	uri = {"docker": "https://download.docker.com/linux/" + family,
+updates/guest.py	"mqtt": "https://repo.mosquitto.org/debian",
+updates/guest.py	"jellyfin": "https://repo.jellyfin.org/" + family}[app]
+updates/guest.py	key = Path("/etc/apt/keyrings") / (app + (".gpg" if app == "mqtt" else ".asc"))
+updates/guest.py	source = Path("/etc/apt/sources.list.d") / (app + ".sources")
+updates/guest.py	if app == "docker":
+updates/guest.py	arch = run("dpkg", "--print-architecture").decode().strip()
+updates/guest.py	require(not key.is_symlink() and not source.is_symlink() and source.read_text() == expected
+updates/guest.py	"Repository or signing key changed. Review the vendor source before continuing.")
+updates/guest.py	run("apk", "update", stream=True)
+updates/guest.py	names = () if system else APK[app]
+updates/guest.py	run("apk", "info", "-e", name)
+updates/guest.py	command = ["apk", "upgrade", *names]
+updates/guest.py	run(*command, "--simulate", stream=True)
+updates/guest.py	uri = apt_source(app) if app in APT else None
+updates/guest.py	run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+updates/guest.py	command = ["apt-get", "--no-remove", "upgrade"]
+updates/guest.py	command = ["apt-get", "--no-remove", "install", "--only-upgrade"]
+updates/guest.py	for name in APT[app]:
+updates/guest.py	actual = run("dpkg-query", "-W", "-f=${Status}", name)
+updates/guest.py	policy = run("apt-cache", "policy", name).decode()
+updates/guest.py	current = run("dpkg-query", "-W", "-f=${Version}", name).decode()
+updates/guest.py	run("dpkg", "--compare-versions", target, "gt", current)
+updates/guest.py	run(*command, "--simulate", stream=True)
+updates/guest.py	run(*command, stream=True, limit=3600)
+updates/guest.py	config = run("qm", "config", vmid).decode()
+updates/guest.py	response = json.loads(run("qm", "guest", "exec", vmid, "--timeout", "600",
+updates/guest.py	NPM: Path("/app"), CWA: Path("/srv/cwa")}
+updates/guest.py	IMAGE = "docker.io/crocodilestick/calibre-web-automated@sha256:"
+updates/guest.py	BASELINE = {"adguard": "1.0.2", NPM: "2.17.1", Z2M: "2.14.4",
+updates/guest.py	download(f"https://api.github.com/repos/{PROJECT}/releases/latest", work / "release", 2**20)
+updates/guest.py	and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
+updates/guest.py	base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}"
+updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
+updates/guest.py	info = json.loads(run("docker", "inspect", CWA))[0]
+updates/guest.py	and info["Image"] == run("docker", "image", "inspect", "--format", "{{.Id}}", ref).decode().strip()
+updates/guest.py	and sorted((m["Source"], m["Destination"], m["RW"]) for m in info["Mounts"]) ==
+updates/guest.py	result = run(root / "AdGuardHome", "--version")
+updates/guest.py	run("useradd", "--system", "-M", "-U", "-s", "/usr/sbin/nologin", account)
+updates/guest.py	run("systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+updates/guest.py	"PATH=/opt/node/bin:/opt/pnpm/bin:/usr/bin:/bin", "CI=true", "NO_UPDATE_NOTIFIER=1",
+updates/guest.py	if app == NPM:
+updates/guest.py	run("chown", "-R", account, home, src)
+updates/guest.py	pnpm = "/opt/pnpm/bin/pnpm.mjs"
+updates/guest.py	node(src, pnpm, "install", "--frozen-lockfile")
+updates/guest.py	node(src, pnpm, "run", "build")
+updates/guest.py	yarn = "/opt/yarn/bin/yarn.js"
+updates/guest.py	node(part, yarn, "install", "--frozen-lockfile", "--ignore-scripts", "--non-interactive")
+updates/guest.py	node(front, yarn, "locale-compile")
+updates/guest.py	node(front, yarn, "build")
+updates/guest.py	"/opt/node/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js",
+updates/guest.py	run("userdel", account)
+updates/guest.py	run("chown", "-Rh", "root:root", src)
+updates/guest.py	run("chmod", "-R", "a+rX", src)
+updates/guest.py	run("docker", "stop", CWA)
+updates/guest.py	if app == NPM:
+updates/guest.py	run("cp", "-a", "--reflink=auto", "/data", save / "data", limit=1800)
+updates/guest.py	run("cp", "-a", "--reflink=auto", root, save / "next", limit=1800)
+updates/guest.py	run("docker", "rename", CWA, held)
+updates/guest.py	run("cp", "-a", "--reflink=auto", root / "data", candidate / "data", limit=1800)
+updates/guest.py	run("docker", "run", "-d", "--name", CWA, "--restart", "unless-stopped", "--pull=never",
+updates/guest.py	if run("docker", "ps", "-aq", "--filter", "name=^/calibre-web-automated$").strip():
+updates/guest.py	run("docker", "rename", CWA, held + "-failed")
+updates/guest.py	run("docker", "update", "--restart=no", held + "-failed")
+updates/guest.py	run("docker", "stop", held + "-failed")
+updates/guest.py	if app == NPM:
+updates/guest.py	run("docker", "rename", held, CWA)
+updates/guest.py	run("docker", "start", CWA)
+updates/guest.py	paths = [root] + ([Path("/data")] if app == NPM else [])
+updates/guest.py	if app == NPM:
+updates/guest.py	candidate = work / "source"
+updates/guest.py	run("docker", "pull", IMAGE + target, stream=True, limit=1800)
+updates/guest.py	"adguard": f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz",
+updates/guest.py	Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
+updates/guest.py	NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
+updates/guest.py	download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
+updates/guest.py	unpack(work / "source.tar.gz", candidate)
+updates/guest.py	size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
+updates/guest.py	if app in APT:
+updates/guest.py	require(not ALPINE or app == "adguard", "APK does not accept manifests")
+updates/guest.py	require(app not in APT, "APT does not accept manifests")
+updates/guest.py	if app in APT or (ALPINE and app in APK):
+updates/guest.py	for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
 vendor/core/api/api.func	_cs_source_func api/exitcodes.func
 vendor/core/api/api.func	_cs_source_func api/errorlog.func
 vendor/core/api/errorlog.func	'Using C?Python [0-9]' 'Creating virtual environment at' 'npm (warn|WARN) deprecated'
@@ -503,6 +668,9 @@ vendor/core/lxc/install.func	cat >/etc/profile.d/00-lxc-term-size.sh <<'EOF'
 vendor/core/lxc/install.func	chmod +x /etc/profile.d/00-lxc-term-size.sh
 vendor/core/lxc/install.func	if [[ "$PKG_MANAGER" == "apk" ]] && ! command -v agetty &>/dev/null; then
 vendor/core/lxc/install.func	$STD apk add --no-cache --force-broken-world util-linux || true
+vendor/core/lxc/install.func	$STD apk add --no-cache python3 openssh-keygen || exit 115
+vendor/core/lxc/install.func	$STD apt-get install -y python3 openssh-client || exit 115
+vendor/core/lxc/install.func	/usr/bin/python3 -I "$guest_menu" --provision || exit 115
 vendor/core/lxc/install.func	mkdir -p /root/.ssh
 vendor/core/lxc/install.func	echo "${SSH_AUTHORIZED_KEY}" >/root/.ssh/authorized_keys
 vendor/core/lxc/install.func	chmod 700 /root/.ssh
@@ -524,6 +692,8 @@ vendor/core/pve/backend.func	dns="$(pct exec "$CTID" -- awk '/^nameserver/ {prin
 vendor/core/pve/backend.func	if [[ -n "$gw" ]] && ! pct exec "$CTID" -- ping -c 1 -W 2 "$gw" &>/dev/null; then
 vendor/core/pve/backend.func	if ! pct exec "$CTID" -- getent hosts "$host" &>/dev/null; then
 vendor/core/pve/backend.func	link="$(pct exec "$ctid" -- ip -br link show dev eth0 2>/dev/null | awk '{print $2}' || true)"
+vendor/core/pve/backend.func	command -v python3 >/dev/null 2>&1 && [[ -d "/sys/class/net/$1" ]] || return 2
+vendor/core/pve/backend.func	python3 - "$1" "$2" 2>/dev/null <<'PROBE'
 vendor/core/pve/backend.func	_cs_shield_hangup pct exec "$CTID" -- true >/dev/null 2>&1 && return 1
 vendor/core/pve/backend.func	_pxs_file "install/$var_install.sh" >/dev/null || return 115
 vendor/core/pve/backend.func	pct exec "$CTID" -- mkdir -p "$root" &&
@@ -840,7 +1010,7 @@ vm/docker-vm.sh	msg_info "Preparing ${OS_DISPLAY} image with Docker"
 vm/docker-vm.sh	WORK_FILE="$TEMP_DIR/docker.qcow2"
 vm/docker-vm.sh	DOCKER_SETUP=$(_pxs_file "install/$PXS_APP-guest.sh") || exit 115
 vm/docker-vm.sh	msg_info "Installing Docker from its signed package repository"
-vm/docker-vm.sh	if virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
+vm/docker-vm.sh	if virt-customize -q -a "$WORK_FILE" --upload "$GUEST_MENU:/root/pxs-menu.py" --upload "$DOCKER_SETUP:/root/install-docker.sh" --run-command '/bin/bash /root/install-docker.sh image' --delete /root/install-docker.sh; then
 vm/docker-vm.sh	msg_ok "Installed Docker"
 vm/docker-vm.sh	msg_info "Finalizing image (hostname, SSH config)"
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config" >/dev/null 2>&1 || true
@@ -849,7 +1019,7 @@ vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "mkdir -p /etc/s
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf << EOF
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command "mkdir -p /etc/systemd/system/getty@tty1.service.d" >/dev/null 2>&1 || true
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf << EOF
-vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
+vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --upload "$GUEST_MENU:/root/pxs-menu.py" --upload "$DOCKER_SETUP:/root/install-docker.sh" --chmod 0700:/root/install-docker.sh || exit 115
 vm/docker-vm.sh	virt-customize -q -a "$WORK_FILE" --run-command 'cat > /etc/systemd/system/install-docker.service << "DOCKERSERVICE"
 vm/docker-vm.sh	Description=Install Docker on First Boot
 vm/docker-vm.sh	ConditionPathExists=!/root/.docker-installed
@@ -865,3 +1035,4 @@ vm/docker-vm.sh	echo -e "${TAB}${YW}⚠️  Check progress: ${BL}cat /var/log/in
 vm/haos-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 vm/haos-vm.sh	_cs_source_func pve/vm-core.func
 vm/haos-vm.sh	URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
+vm/haos-vm.sh	exec /usr/bin/python3 -I "$menu_home/guest.py" --haos "$VMID" "$MAC" "\$@"

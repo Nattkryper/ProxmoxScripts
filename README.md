@@ -2,6 +2,8 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
+**Lab branch** · The [nine-app update menu](updates/README.md) is experimental. The signed command below still installs v0.2.0.
+
 ## v0.2.0 · Signed fresh installs
 
 Open **Node → Shell** on Proxmox VE as root. Choose an app by number or press Enter to cancel.
