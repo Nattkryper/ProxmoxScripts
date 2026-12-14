@@ -2,6 +2,10 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
+## Test branch · PVE LXC & VM IP Tags
+
+[Preview full IPv4 tags on the Proxmox node](docs/ip-tags.md). The optional local timer tracks address changes every five minutes. Only tags added by the tool are eligible for removal. The signed release below is unchanged.
+
 ## v0.5.0 · Graphical installs and maintenance
 
 Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. Choose one of nine installers or **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
