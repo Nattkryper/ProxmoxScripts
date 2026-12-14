@@ -155,15 +155,16 @@ class Menu(unittest.TestCase):
         self.assertIn("Dystem's Proxmox Scripts", args)
         self.assertIn("root=white,blue", call.kwargs["env"]["NEWT_COLORS"])
         self.assertIn("--menu", args)
-        self.assertIn("Main menu  |  v0.2.0", args)
-        self.assertFalse(any("Intel" in item for item in args))
+        self.assertIn("Main menu  |  v0.2.0 + Lab", args)
+        self.assertEqual(self.pick(0, "10")[0], "nic-offloading-fix")
+        self.assertTrue(any("Intel e1000e" in item and "Host lab" in item for item in args))
         self.assertTrue(any("Docker" in item and "VM" in item for item in args))
         self.assertTrue(any("Jellyfin" in item and "LXC" in item for item in args))
 
     def test_cancel_escape_and_invalid(self):
         for rc in (1, 255):
             self.assertIsNone(self.pick(rc, "")[0])
-        for rc, reply in [(255, "failure"), (0, "0"), (0, "10"), (0, "1;exit"), (0, "")]:
+        for rc, reply in [(255, "failure"), (0, "0"), (0, "11"), (0, "1;exit"), (0, "")]:
             with self.assertRaises(ValueError):
                 self.pick(rc, reply)
 
@@ -178,6 +179,44 @@ class Menu(unittest.TestCase):
             result, call = self.pick(0, "2", work, simulated)
             self.assertEqual("future-app", result)
             self.assertTrue(any("Host tool" in item for item in call.args[0]))
+
+    def test_separate_nic_signature(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            def fetch(url, dest, limit):
+                self.assertRegex(url, r"/[0-9a-f]{40}/tools/pve/nic-offloading\.py(\.sig)?$")
+                self.assertTrue(url.endswith("/" + dest.name))
+                shutil.copyfile(ROOT / "tools/pve" / dest.name, dest)
+            with patch.dict(module, fetch=fetch):
+                self.assertEqual(module["verify_nic"](path)[-1], str(path / "nic-offloading.py"))
+            for bad, error in [(".py", ValueError), (".sig", subprocess.CalledProcessError)]:
+                def damaged(url, dest, limit):
+                    fetch(url, dest, limit)
+                    if dest.suffix == bad:
+                        dest.write_bytes(b"invalid")
+                with patch.dict(module, fetch=damaged), self.assertRaises(error):
+                    module["verify_nic"](path)
+
+    def test_nic_preview_and_selection(self):
+        row = "nic0 e1000e 0000:00:1f.6 00:11:22:33:44:55"
+        responses = subprocess.CompletedProcess
+        with patch.object(os, "get_terminal_size", return_value=self.size), \
+                patch.dict(module, verify_nic=lambda path: ["helper"]), \
+                patch.object(subprocess, "Popen") as popen, patch.object(subprocess, "run") as run:
+            popen.return_value.__enter__.return_value.wait.return_value = 0
+            for rc, answer in [(1, "nic0"), (255, ""), (0, ""), (0, "nic0\n"), (0, "nic0\nbad")]:
+                run.reset_mock()
+                run.side_effect = [responses([], 0, "preview", ""), responses([], 0),
+                                   responses([], 0, row), responses([], rc, stderr=answer), responses([], 0)]
+                if "bad" in answer:
+                    self.assertRaises(ValueError, module["nic_menu"], None)
+                else:
+                    module["nic_menu"](None)
+                calls = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(calls[0], ["helper", "--check"])
+                self.assertEqual(calls[3][-1], "OFF")
+                expected = [["helper", "--select", *row.split()]] if answer == "nic0\n" else []
+                self.assertEqual(calls[4:], expected)
 
     def test_blue_confirmation(self):
         with patch.object(subprocess, "run") as run:
@@ -198,6 +237,15 @@ class Menu(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess([], 1, stderr="")
             module["launch"](self.kit, "menu", True, self.command)
             run.assert_called_once()
+            with tempfile.TemporaryDirectory() as folder, patch.dict(module, start_verified=unreachable), \
+                    patch.dict(module, nic_menu=unittest.mock.Mock()):
+                work = Path(folder)
+                (work / "manifest.json").write_bytes(self.raw)
+                run.side_effect = [subprocess.CompletedProcess([], 0, stderr="10"),
+                                   subprocess.CompletedProcess([], 1, stderr="")]
+                module["launch"](work, "menu", True, self.command)
+                module["nic_menu"].assert_called_once()
+                self.assertRaises(ValueError, module["launch"], work, module["NIC"], True, self.command)
             with patch.dict(module, start_verified=unreachable):
                 run.side_effect = [subprocess.CompletedProcess([], 0, stderr="1"),
                                    subprocess.CompletedProcess([], 1, stderr=b""),

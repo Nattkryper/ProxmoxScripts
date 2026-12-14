@@ -22,6 +22,9 @@ VERIFIER = "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f"
 
 
 BRAND = "Dystem's Proxmox Scripts"
+NIC = "nic-offloading-fix"
+NIC_BASE = f"https://raw.githubusercontent.com/{PROJECT}/37c55b1aee80056038923d6cedd66276466069d3/tools/pve/nic-offloading.py"
+NIC_SHA = "6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f"
 LABELS = {
     "adguard": ("AdGuard Home", "LXC"),
     "docker": ("Docker Engine", "VM"),
@@ -32,7 +35,7 @@ LABELS = {
     "zigbee2mqtt": ("Zigbee2MQTT", "LXC"),
     "jellyfin": ("Jellyfin", "LXC"),
     "calibre-web-automated": ("Calibre-Web-Automated", "LXC"),
-    "nic-offloading-fix": ("Intel e1000e NIC Offloading Fix", "Host tool"),
+    NIC: ("Intel e1000e NIC Offloading Fix", "Host tool"),
 }
 
 
@@ -77,13 +80,17 @@ def signed_manifest(work, digest):
 
 
 def choose(work, command, size):
-    # Only display entries authenticated by prepare() and the pinned verifier.
+    # The separate lab tool expires when the signed app release advances.
     tag, digest = command[-2:]
     apps = signed_manifest(work, digest)["apps"]
     require(isinstance(apps, list) and apps and all(isinstance(app, str) and
             re.fullmatch("[a-z][a-z0-9-]*", app) for app in apps) and len(set(apps)) == len(apps),
             "Invalid signed menu")
     require(size.columns >= 64 and size.lines >= 18, "Terminal resized. Reopen pxs1.")
+    lab = tag == "v0.2.0" and NIC not in apps
+    if lab:
+        apps.append(NIC)
+        tag += " + Lab"
     height = min(len(apps), size.lines - 12)
     cmd = dialog(f"Main menu  |  {tag}") + [
         "--ok-button", "Select", "--cancel-button", "Exit", "--menu",
@@ -92,6 +99,8 @@ def choose(work, command, size):
     choices = {}
     for number, app in enumerate(apps, 1):
         name, kind = LABELS.get(app, (app, ""))
+        if lab and app == NIC:
+            kind = "Host lab"
         choices[str(number)] = app
         cmd.extend([str(number), f"{name:<33}  {kind}".rstrip()])
     result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=colors())
@@ -251,6 +260,57 @@ def start_verified(work, command, mode):
             os.umask(previous)
 
 
+def verify_nic(folder):
+    tool = folder / "nic-offloading.py"
+    signature = folder / "nic-offloading.py.sig"
+    signers = folder / "allowed_signers"
+    signers.write_text(SIGNER + "\n", encoding="ascii")
+    fetch(NIC_BASE, tool, 131072)
+    raw = tool.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == NIC_SHA, "Modified Intel NIC tool")
+    fetch(NIC_BASE + ".sig", signature, 16384)
+    subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", str(signers), "-I", PROJECT,
+                    "-n", "proxmoxscripts-nic-lab", "-s", str(signature)], input=raw, check=True)
+    return [sys.executable, "-I", str(tool)]
+
+
+def nic_menu(folder):
+    title = LABELS[NIC][0] + "  |  Lab"
+    with loading(True, title, "Checking the separate host tool signature and SHA-256...") as progress:
+        tool = verify_nic(folder)
+        progress(80, "Reading local interface settings...")
+        preview = subprocess.run(tool + ["--check"], capture_output=True, text=True)
+        progress(100, "Finished checking")
+    message = "Signed lab tool  |  Read-only preview\n\n" + (preview.stderr or preview.stdout)
+    shown = subprocess.run(dialog(title) + ["--scrolltext", "--msgbox", message, "17", "60"], env=colors())
+    if shown.returncode or preview.returncode:
+        return
+    if os.get_terminal_size().columns < 78:
+        subprocess.run(dialog(title) + ["--msgbox", "Widen to 78 columns for trials or restore.", "8", "60"],
+                       env=colors())
+        return
+    rows = subprocess.run(tool + ["--list"], capture_output=True, text=True, check=True).stdout
+    devices = {}
+    cmd = dialog(title) + ["--separate-output", "--cancel-button", "Back", "--checklist",
+                           "Space selects a NIC for trial or restore. Each requires confirmation. "
+                           "Changes can interrupt networking.", "15", "74", "5"]
+    for line in rows.splitlines():
+        name, driver, pci, mac = line.split()
+        require(re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", name) and name not in devices,
+                "Invalid network interface")
+        devices[name] = [name, driver, pci, mac]
+        cmd.extend([name, f"Intel {driver}  {mac}", "OFF"])
+    require(devices, "No supported NICs")
+    result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=colors())
+    if result.returncode in (1, 255):
+        return
+    selected = result.stderr.splitlines()
+    require(result.returncode == 0 and len(set(selected)) == len(selected)
+            and all(name in devices for name in selected), "Invalid NIC selection")
+    for name in selected:
+        subprocess.run(tool + ["--select", *devices[name]], env=colors(), check=True)
+
+
 def launch(work, mode, graphical_menu, command):
     if not graphical_menu:
         if mode != "verify":
@@ -261,7 +321,12 @@ def launch(work, mode, graphical_menu, command):
         selected = choose(work, command, os.get_terminal_size()) if mode == "menu" else mode
         if not selected:
             return
-        require(selected in signed_manifest(work, command[-1])["apps"], "Unknown release entry")
+        apps = signed_manifest(work, command[-1])["apps"]
+        if mode == "menu" and selected == NIC and command[-2] == "v0.2.0" and NIC not in apps:
+            with tempfile.TemporaryDirectory(dir=work) as folder:
+                nic_menu(Path(folder))
+            continue
+        require(selected in apps, "Unknown release entry")
         if confirm(selected, command[-2]):
             return start_verified(work, command, selected)
         if mode != "menu":
