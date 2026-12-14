@@ -2,6 +2,23 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
+## v0.4.0 updater test branch
+
+Run the same block as root in each isolated test LXC. Use a backup first. Stock ProxmoxScripts guests are detected automatically. AdGuard needs gpgv from the guest OS repository. Choose **2** for a check. Leave the menu to discard the test launcher. This does not replace your installed updater. If you choose to apply a change, it persists.
+
+```bash
+(
+  set -e
+  f=$(mktemp)
+  trap 'rm -f "$f"' EXIT
+  curl -qfsS https://raw.githubusercontent.com/Nattkryper/ProxmoxScripts/c16c752402ee06f70db9403a3f71856e1d64e916/updates/guest.py -o "$f"
+  echo "9ba4c554d3fc1f23b22625205a22e0d4ccb6ce6f8f3da3cf10da6c372e5c1ac6  $f" | sha256sum -c -
+  /usr/bin/python3 -I "$f"
+)
+```
+
+For a persistent test on a clone, add `--install` after `"$f"` on the Python line. This previews before replacing the recognized guest menu. Open a fresh root shell and type `update`. Restore the clone snapshot to undo the lab installation. The pinned lab file is unsigned. [Read the four verification policies](updates/README.md) before testing.
+
 ## v0.3.0 · Graphical installs and maintenance
 
 Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. Choose one of nine installers or **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
