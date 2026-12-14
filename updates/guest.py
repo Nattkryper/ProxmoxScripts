@@ -495,7 +495,7 @@ def menu(app="vaultwarden"):
     require(sys.stdin.isatty() and sys.stdout.isatty(), "Open an interactive console or use --check")
     title = NAMES[app]
     labels = ("Update " + title + (" and Web Vault" if app == "vaultwarden" else ""),
-              "Check for approved updates only",
+              "Check for updates only",
               "Update system packages and restart service",
               "Set admin token for invitations" if app == "vaultwarden" else "Check local service health")
     if app == "haos":
@@ -1024,6 +1024,7 @@ def catalog(work, app, current, path):
         require(hashlib.sha256(raw).hexdigest() ==
                 "4856aef992ad29341f54fe36ab3faac47669a699f5e2929ff2995f976cba983e",
                 "Unexpected installation manifest")
+        (work / "install-only").touch()
         done("Verified the v0.2.0 installation record. No migration was authorized.")
         note(f"Installation baseline: {BASELINE[app]}. Upstream freshness unknown.")
         return None
@@ -1166,7 +1167,7 @@ def node_build(work, app, src, tag):
     return back
 
 
-def deploy(app, root, candidate, target):
+def deploy(app, root, candidate, target, image_version=None):
     save = Path(tempfile.mkdtemp(prefix=".pxs-save-", dir=root.parent))
     old = save / "original"
     held = CWA + "-" + save.name.lstrip(".")
@@ -1188,6 +1189,11 @@ def deploy(app, root, candidate, target):
                 shutil.copyfile(candidate / "AdGuardHome", save / "next/AdGuardHome")
                 (save / "next/AdGuardHome").chmod(0o755)
             else:
+                if image_version:
+                    record = save / "next/.pxs-release"
+                    record.unlink(missing_ok=True)
+                    with record.open("x") as out:
+                        out.write(f"{image_version} {target}\n")
                 history = save / "next/.pxs-history"
                 require(not history.is_symlink(), "Invalid CWA history")
                 with history.open("a") as record:
@@ -1197,7 +1203,7 @@ def deploy(app, root, candidate, target):
             candidate = save / "next"
         if app == Z2M:
             run("cp", "-a", "--reflink=auto", root / "data", candidate / "data", limit=1800)
-        step("Activating the verified files", 85)
+        step("Activating the staged files", 85)
         root.rename(old)
         candidate.rename(root)
         if app == CWA:
@@ -1246,6 +1252,69 @@ PUBLISHERS = {
 }
 
 
+def unsigned_consent(app, target, pin, preview=False):
+    require(sys.stdin.isatty(), "Interactive confirmation required")
+    source = ("Docker Hub / crocodilestick/calibre-web-automated" if app == CWA
+              else "GitHub / " + PUBLISHERS[app][0])
+    title = ("Preview | " if preview else "") + "Warning - no verified publisher signature"
+    prompt = (f"{NAMES[app]} {target}\n{source}\n"
+              f"{'Image SHA-256' if app == CWA else 'Commit'}\n{pin}\n\n"
+              "A compromised source could supply malicious code with access to your data. "
+              "The identifier pins this download but cannot prove who published it.\n\n"
+              + ("Demo only. Neither button installs anything." if preview else
+                 "Do you trust this source for this update?"))
+    if screen:
+        accepted = screen.dialog(title, "--defaultno", "--yes-button", "Continue",
+                                 "--no-button", "Cancel", "--scrolltext", "--yesno",
+                                 prompt, "17", "62") is not None
+    else:
+        print(title, prompt, sep="\n")
+        accepted = input("Continue? [y/N] ").strip().lower() == "y"
+    if not accepted:
+        note("Cancelled.")
+    return accepted
+
+
+def official_source(work, app, target, commit):
+    require(app in (NPM, Z2M) and re.fullmatch("[0-9a-f]{40}", commit), "Invalid source pin")
+    repo, prefix = PUBLISHERS[app]
+    git = work / "repo"
+    run("git", "init", "--bare", "--template=", git)
+    run("git", "-c", "fetch.fsckObjects=true", "-c", "http.followRedirects=false",
+        "fetch", "--no-tags", "--depth=1", f"https://github.com/{repo}.git",
+        "refs/tags/" + prefix + target, cwd=git)
+    require(run("git", "rev-parse", "FETCH_HEAD", cwd=git).strip() == commit.encode()
+            and run("git", "cat-file", "-t", commit, cwd=git).strip() == b"commit",
+            "Release tag changed or unsupported. Check again.")
+    archive = work / "source.tar"
+    run("git", "archive", "--prefix=source/", "-o", archive, commit, cwd=git)
+    src = work / "source"
+    unpack(archive, src, "source")
+    if app == Z2M:
+        require((src / "pnpm-lock.yaml").is_file()
+                and json.loads((src / "package.json").read_bytes())["version"] == target,
+                "Missing lockfile or wrong Zigbee2MQTT version")
+    else:
+        require(all((src / part / "yarn.lock").is_file() for part in ("frontend", "backend")),
+                "Missing proxy lockfile")
+
+
+def image_candidate(current, target, pin):
+    root = ROOTS[CWA]
+    history = root / ".pxs-history"
+    record = root / ".pxs-release"
+    require(digest(current) and digest(pin) and current != pin and not history.is_symlink()
+            and (not history.exists() or target_unused(history, pin)), "Invalid or previous image")
+    if current == BASELINE[CWA]:
+        installed = "4.0.8"
+    else:
+        require(record.is_file() and not record.is_symlink(), "Unknown installed image version")
+        installed, previous = record.read_text().split()
+        require(previous == current, "Installed image differs from version record")
+    require(version(target) > version(installed), "Refusing older or retagged image")
+    return {"to": pin, "unsigned": target}
+
+
 def publisher(work, app, current):
     # Release metadata is a discovery hint, never permission to run code.
     repo, prefix = PUBLISHERS[app]
@@ -1271,17 +1340,19 @@ def publisher(work, app, current):
         if image["digest"] == "sha256:" + current:
             done("Installed digest matches the stable Docker Hub tag.")
         else:
-            note("Different image. Publisher proof unavailable. Signed approval required.")
+            return image_candidate(current, target, image["digest"][7:])
         return
     if parsed <= version(current):
         done("No newer stable version advertised.")
         return
     if app != "adguard":
-        note("No trusted publisher signature for this build. Signed catalog approval required.")
-        return
-    if parsed[:2] != version(current)[:2]:
-        note("Major or minor upgrade requires a reviewed migration.")
-        return
+        require(app in (NPM, Z2M), "Unsupported source")
+        download(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", path, 2**20)
+        ref = json.loads(path.read_bytes())
+        obj = ref["object"]
+        require(ref["ref"] == "refs/tags/" + tag and obj["type"] == "commit"
+                and re.fullmatch("[0-9a-f]{40}", obj["sha"]), "Unsupported or invalid release tag")
+        return {"to": target, "unsigned": target, "commit": obj["sha"]}
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     require(arch, "Unsupported CPU")
     name = f"AdGuardHome_linux_{arch}.tar.gz"
@@ -1333,7 +1404,7 @@ def migration(app, opts):
     with tempfile.TemporaryDirectory(dir=root.parent, prefix=".pxs-stage-") as tmp:
         work = Path(tmp)
         row = catalog(work, app, current, opts.approved)
-        if not row and not opts.approved:
+        if not row and not opts.approved and not (work / "install-only").exists():
             row = publisher(work, app, current)
         if not row:
             return
@@ -1343,7 +1414,13 @@ def migration(app, opts):
             url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz"
             download(url, work / "vendor.tar.gz", 256 << 20, row["sha256"])
             verified = adguard_binary(work, work / "vendor.tar.gz", target)
-        if opts.check or not confirm("Stage the verified upgrade and restart?"):
+        unsigned = row.get("unsigned")
+        if unsigned:
+            pin = target if app == CWA else row["commit"]
+            note(f"WARNING: No verified publisher signature for {unsigned}. Pin: {pin}")
+            if opts.check or not unsigned_consent(app, unsigned, pin):
+                return
+        if opts.check or not confirm("Stage this update and restart?"):
             return
         paths = [root] + ([Path("/data")] if app == NPM else [])
         mounts = [l.split()[4] for l in Path("/proc/self/mountinfo").read_text().splitlines()]
@@ -1358,12 +1435,15 @@ def migration(app, opts):
             require(config["database"]["knex"]["connection"]["filename"] == "/data/database.sqlite"
                     and Path("/data/database.sqlite").is_file() and not Path("/data/database.sqlite").is_symlink(),
                     "Expected local SQLite")
-        step("Preparing the verified application", 45)
+        step("Preparing the application", 45)
         candidate = work / "source"
         if app == "adguard":
             candidate = verified
         elif app == CWA:
             run("docker", "pull", IMAGE + target, stream=True, limit=1800)
+        elif unsigned:
+            require(shutil.which("git", path=ENV["PATH"]), "Install Git from the OS repository first.")
+            official_source(work, app, target, pin)
         else:
             url = {
                 Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
@@ -1371,12 +1451,16 @@ def migration(app, opts):
             }[app]
             download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
             unpack(work / "source.tar.gz", candidate)
+        if app in (NPM, Z2M):
             step("Building with the locked dependencies", 55)
             candidate = node_build(work, app, candidate, target)
         require(current_version(app, root) == current, "Installation changed during staging")
         size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
         require(shutil.disk_usage(root).free > size + (128 << 20), "Insufficient backup space")
-        deploy(app, root, current if app == CWA else candidate, target)
+        if app == CWA and unsigned:
+            deploy(app, root, current, target, unsigned)
+        else:
+            deploy(app, root, current if app == CWA else candidate, target)
 
 
 def dispatch(opts):
@@ -1435,6 +1519,7 @@ def main():
     if sys.argv[1:2] == ["--latest"]:
         return latest(sys.argv[2:])
     args = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    args.add_argument("--preview-warning", action="store_true", help="show a harmless example warning and exit")
     args.add_argument("--check", action="store_true", help="check without installing an update")
     args.add_argument("--approved", type=Path, help="local owner-signed migration manifest")
     setup = args.add_mutually_exclusive_group()
@@ -1443,6 +1528,13 @@ def main():
     args.add_argument("--haos", nargs=2, metavar=("VMID", "MAC"), help="dedicated Proxmox HAOS guest")
     args.add_argument("--text", action="store_true", help="use text menus and native command output")
     opts = args.parse_args()
+    global screen
+    if opts.preview_warning:
+        require(sys.argv[1:] == ["--preview-warning"], "Run preview by itself")
+        if use_screen(opts):
+            screen = Screen()
+        unsigned_consent(NPM, "(example)", "0" * 40, preview=True)
+        return
     import fcntl
     require(os.geteuid() == 0, "Run as root")
     os.umask(0o022)
@@ -1453,7 +1545,6 @@ def main():
         return dispatch(opts)
     lock = open("/run/pxs-vaultwarden.lock", "a")  # Also exclude the previous standalone lab.
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    global screen
     if not use_screen(opts):
         return dispatch(opts)
     screen = Screen()

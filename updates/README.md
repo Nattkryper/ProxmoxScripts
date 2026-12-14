@@ -14,7 +14,19 @@ Run `python tests/guest_launcher.py` for offline checks. The owner reported the 
 
 Use a backed-up isolated clone and choose option 2 first. A check performs network lookups, verifies signatures and can download a candidate. A check never requests deployment. A failed catalog signature, malformed response or unavailable service stops the operation. Local `--approved` never enables alternate discovery.
 
-## Four application checks
+## v0.7.0 test branch only
+
+The published v0.6.0 updater still uses the policies below. This candidate changes the four application checks. For a lab trial, run the checksum-pinned candidate directly on a disposable clone. Use `--preview-warning` alone for an example with no network access or changes, `--check` for real discovery, or no arguments for the menu. The installed launcher does not pass through the example flag. Do not replace a permanent launcher with an unsigned test file.
+
+* Verify the owner catalog first. A matching signed transition takes priority. An invalid signature stops the update. Explicit local approval files never fall back to public discovery. The three exceptions below apply only when the authenticated catalog has no matching transition.
+* Nginx Proxy Manager and Debian Zigbee2MQTT resolve the stable release through the fixed GitHub repository and its Git tag reference API. Only direct commit references qualify. After approval, Git fetches that tag over HTTPS without redirects into a temporary bare repository. Git must be installed from the OS repository. Object checks and a comparison against the displayed commit precede local archive extraction. Tag changes, unsupported tags, missing lockfiles and build failures stop deployment. Frozen dependencies and existing NPM privacy patches still apply.
+* Calibre-Web-Automated uses the Docker Hub versioned tag for the GitHub stable release. Pull and run by the displayed digest only. The original 4.0.8 digest establishes the baseline. Preserve `/srv/cwa/.pxs-release` and `.pxs-history` for later comparisons. Unknown versions, older versions and previously used digests stop the migration.
+* These three public paths lack verified publisher signatures. Each update needs a separate **Continue** in the warning and a restart confirmation. Cancel is selected by default. Text mode requires an explicit y. No approval is saved. Check mode only reports. A compromised publisher or hosting account can supply malicious code even when the commit or digest matches. Builds can contact dependency registries and applications can access guest data. No additional telemetry assessment of future application versions is implied.
+* AdGuard Home accepts newer stable releases across version series only with the existing archive hash, pinned publisher signature and binary version checks. Vaultwarden retains its existing signature rules. Failed required signatures cannot be overridden. Native package and Home Assistant paths are unchanged.
+
+Read the upstream migration notes and test a backup before continuing, especially across major versions. The updater cannot guarantee compatibility with future schema, runtime or configuration changes. Offline checks and public metadata checks do not demonstrate a successful live upgrade or recovery.
+
+## Four application checks in v0.6.0
 
 If the owner catalog has no applicable migration, the guest uses the fixed repository's GitHub latest stable release endpoint. The tag format, repository URL and release status must match. Numeric versions must be canonical. GitHub sees request metadata. The updater sends no local version, guest identity or health report. Calibre additionally queries Docker Hub for the public tag. Retain vendor lockfiles, confirmation, backup, deployment, health and recovery checks.
 

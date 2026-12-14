@@ -30,6 +30,16 @@ class BlueScreen(unittest.TestCase):
         self.gauge = stack.enter_context(patch.object(subprocess, "Popen"))
         self.addCleanup(self.ui.close)
 
+    def test_unsigned_warning_buttons(self):
+        for code in (1, 255, 0):
+            self.run.return_value = subprocess.CompletedProcess([], code, stderr="")
+            self.assertEqual(g.unsigned_consent(g.CWA, "4.1.0", "b"*64), code == 0)
+            args = self.run.call_args.args[0]
+            for token in ("--defaultno", "Continue", "Cancel", "--yesno"):
+                self.assertIn(token, args)
+            self.assertIn("no verified publisher signature", " ".join(args))
+            self.assertIn("b"*64, " ".join(args))
+
     def test_brand_and_previous_launcher(self):
         self.assertEqual(g.BRAND, "Dystem's Proxmox Scripts")
         self.assertEqual(self.ui.command("Test")[1:3], ["--backtitle", g.BRAND])
@@ -278,6 +288,9 @@ class Nine(unittest.TestCase):
             if "docker.com" in url:
                 self.assertEqual(url, "https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/" + tag)
                 value = image
+            elif "/git/ref/" in url:
+                self.assertEqual(url, f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}")
+                value = dict(ref="refs/tags/" + tag, object=dict(type="commit", sha="c"*40))
             else:
                 self.assertEqual(url, f"https://api.github.com/repos/{repo}/releases/latest")
                 value = data
@@ -285,17 +298,78 @@ class Nine(unittest.TestCase):
         self.download.side_effect = fetch
         return data
 
-    def test_discovery_never_authorizes_unverified_builds(self):
-        for app in (g.NPM, g.Z2M, g.CWA):
-            self.fixture(app, "4.2.3")
-            self.assertIsNone(g.publisher(self.root, app, g.BASELINE[app]))
+    def test_unsigned_discovery(self):
+        with patch.dict(g.ROOTS, {g.CWA: self.root}):
+            for app in (g.NPM, g.Z2M, g.CWA):
+                self.fixture(app, "4.2.3")
+                row = g.publisher(self.root, app, g.BASELINE[app])
+                self.assertEqual(row["unsigned"], "4.2.3")
+                self.assertEqual(row["to"] if app == g.CWA else row["commit"],
+                                 "b"*64 if app == g.CWA else "c"*40)
         self.run.assert_not_called()
+
+    def test_image_version_and_history(self):
+        with patch.dict(g.ROOTS, {g.CWA: self.root}):
+            self.assertRaises(RuntimeError, g.image_candidate, g.BASELINE[g.CWA], "4.0.8", "a"*64)
+            self.assertRaises(RuntimeError, g.image_candidate, "b"*64, "4.2.0", "a"*64)
+            (self.root / ".pxs-release").write_text("4.1.0 " + "b"*64)
+            self.assertRaises(RuntimeError, g.image_candidate, "b"*64, "4.0.9", "a"*64)
+            self.assertEqual(g.image_candidate("b"*64, "4.2.0", "a"*64)["to"], "a"*64)
+            (self.root / ".pxs-history").write_text("a"*64)
+            self.assertRaises(RuntimeError, g.image_candidate, "b"*64, "4.2.0", "a"*64)
+
+    def test_git_tag_changed(self):
+        self.run.return_value = b"d"*40
+        self.assertRaisesRegex(RuntimeError, "tag changed", g.official_source,
+                               self.root, g.NPM, "2.17.2", "c"*40)
+        self.assertFalse(any("archive" in call.args for call in self.run.call_args_list))
+
+    def test_unsigned_confirmation_gate(self):
+        self.mock("health")
+        self.mock("current_version").return_value = g.BASELINE[g.Z2M]
+        self.mock("catalog").return_value = None
+        self.fixture(g.Z2M, "2.14.5")
+        warning = self.mock("unsigned_consent")
+        confirm = self.mock("confirm")
+        fetch = self.mock("official_source")
+        build = self.mock("node_build")
+        deploy = self.mock("deploy")
+        self.run.return_value = b"1"
+        with patch.dict(g.ROOTS, {g.Z2M: self.root}), patch.object(Path, "read_text", return_value=""), \
+                patch.object(shutil, "which", return_value="git"):
+            g.migration(g.Z2M, self.opts)
+            warning.assert_not_called()
+            self.opts.check = False
+            warning.return_value = False
+            g.migration(g.Z2M, self.opts)
+            warning.assert_called_once_with(g.Z2M, "2.14.5", "c"*40)
+            confirm.assert_not_called()
+            warning.return_value = True
+            confirm.return_value = False
+            g.migration(g.Z2M, self.opts)
+            fetch.assert_not_called()
+            deploy.assert_not_called()
+            confirm.return_value = True
+            g.migration(g.Z2M, self.opts)
+            fetch.assert_called_once()
+            build.assert_called_once()
+            deploy.assert_called_once_with(g.Z2M, self.root, build.return_value, "2.14.5")
+
+    def test_text_warning(self):
+        for tty, response in ((False, "y"), (True, ""), (True, "y")):
+            with patch.object(sys.stdin, "isatty", return_value=tty), patch("builtins.input", return_value=response):
+                if tty:
+                    self.assertEqual(g.unsigned_consent(g.NPM, "2.17.2", "a"*40), bool(response))
+                else:
+                    self.assertRaises(RuntimeError, g.unsigned_consent, g.NPM, "2.17.2", "a"*40)
 
     def test_patch_rules(self):
         self.mock("platform").machine.return_value = "x86_64"
-        for target in ("1.0.1", "1.0.2", "1.1.0", "2.0.0"):
+        for target in ("1.0.1", "1.0.2"):
             self.fixture("adguard", target)
             self.assertIsNone(g.publisher(self.root, "adguard", "1.0.2"))
+        self.fixture("adguard", "1.1.0")
+        self.assertEqual(g.publisher(self.root, "adguard", "1.0.2")["to"], "1.1.0")
         data = self.fixture("adguard", "1.0.3")
         self.assertEqual(g.publisher(self.root, "adguard", "1.0.2")["sha256"], "a"*64)
         for key, value in (("prerelease", True), ("draft", True), ("html_url", "other"),

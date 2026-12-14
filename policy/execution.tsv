@@ -263,7 +263,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 5be71a92224069832af25665674d8c85df0111f3de79cc28af8589c719566e01
+updates/guest.py	sha256 bb81731954ef8a48dab56d3ced7bb1731bb3ccc534f94cb91b13f8b042055f43
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -419,26 +419,49 @@ updates/guest.py	if app == NPM:
 updates/guest.py	run("docker", "rename", held, CWA)
 updates/guest.py	run("docker", "start", CWA)
 updates/guest.py	NPM: ("NginxProxyManager/nginx-proxy-manager", "v"),
+updates/guest.py	source = ("Docker Hub / crocodilestick/calibre-web-automated" if app == CWA
+updates/guest.py	prompt = (f"{NAMES[app]} {target}\n{source}\n"
+updates/guest.py	"A compromised source could supply malicious code with access to your data. "
+updates/guest.py	"Do you trust this source for this update?"))
+updates/guest.py	require(app in (NPM, Z2M) and re.fullmatch("[0-9a-f]{40}", commit), "Invalid source pin")
+updates/guest.py	git = work / "repo"
+updates/guest.py	run("git", "init", "--bare", "--template=", git)
+updates/guest.py	run("git", "-c", "fetch.fsckObjects=true", "-c", "http.followRedirects=false",
+updates/guest.py	"fetch", "--no-tags", "--depth=1", f"https://github.com/{repo}.git",
+updates/guest.py	"refs/tags/" + prefix + target, cwd=git)
+updates/guest.py	require(run("git", "rev-parse", "FETCH_HEAD", cwd=git).strip() == commit.encode()
+updates/guest.py	and run("git", "cat-file", "-t", commit, cwd=git).strip() == b"commit",
+updates/guest.py	archive = work / "source.tar"
+updates/guest.py	run("git", "archive", "--prefix=source/", "-o", archive, commit, cwd=git)
+updates/guest.py	src = work / "source"
+updates/guest.py	unpack(archive, src, "source")
+updates/guest.py	require((src / "pnpm-lock.yaml").is_file()
+updates/guest.py	require(all((src / part / "yarn.lock").is_file() for part in ("frontend", "backend")),
 updates/guest.py	download(f"https://api.github.com/repos/{repo}/releases/latest", path, 2**20)
 updates/guest.py	and info["prerelease"] is False and info["html_url"] == f"https://github.com/{repo}/releases/tag/{tag}",
 updates/guest.py	download(f"https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/{tag}",
 updates/guest.py	"Unexpected Docker Hub tag or digest")
 updates/guest.py	done("Installed digest matches the stable Docker Hub tag.")
+updates/guest.py	require(app in (NPM, Z2M), "Unsupported source")
+updates/guest.py	download(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", path, 2**20)
 updates/guest.py	url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
 updates/guest.py	url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz"
 updates/guest.py	paths = [root] + ([Path("/data")] if app == NPM else [])
 updates/guest.py	if app == NPM:
 updates/guest.py	candidate = work / "source"
 updates/guest.py	run("docker", "pull", IMAGE + target, stream=True, limit=1800)
+updates/guest.py	require(shutil.which("git", path=ENV["PATH"]), "Install Git from the OS repository first.")
 updates/guest.py	Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
 updates/guest.py	NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
 updates/guest.py	download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
 updates/guest.py	unpack(work / "source.tar.gz", candidate)
+updates/guest.py	if app in (NPM, Z2M):
 updates/guest.py	size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
 updates/guest.py	if app in APT:
 updates/guest.py	require(not ALPINE or app == "adguard", "APK does not accept manifests")
 updates/guest.py	require(app not in APT, "APT does not accept manifests")
 updates/guest.py	if app in APT or (ALPINE and app in APK):
+updates/guest.py	unsigned_consent(NPM, "(example)", "0" * 40, preview=True)
 updates/guest.py	for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
 vendor/core/api/api.func	_cs_source_func api/exitcodes.func
 vendor/core/api/api.func	_cs_source_func api/errorlog.func
