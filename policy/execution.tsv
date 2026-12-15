@@ -96,7 +96,7 @@ install/mqtt-install.sh	mosquitto_passwd -U "$work/passwd" || exit 1
 install/nginxproxymanager-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/nginxproxymanager-install.sh	_cs_source_func lxc/install.func
 install/nginxproxymanager-install.sh	_cs_source_func lib/forge.func
-install/nginxproxymanager-install.sh	$STD apt install -y    apache2-utils    logrotate    build-essential    libpcre2-dev    libssl-dev    zlib1g-dev    certbot    python3-certbot-dns-cloudflare    util-linux    openssl    xz-utils    python3    python3-dev    python3-venv    python3-cffi
+install/nginxproxymanager-install.sh	$STD apt install -y    apache2-utils    logrotate    build-essential    git    libpcre2-dev    libssl-dev    zlib1g-dev    certbot    python3-certbot-dns-cloudflare    util-linux    openssl    xz-utils    python3    python3-dev    python3-venv    python3-cffi
 install/nginxproxymanager-install.sh	$STD python3 -m venv --system-site-packages /opt/certbot
 install/nginxproxymanager-install.sh	sed '1c#!/opt/certbot/bin/python3' /usr/bin/certbot >/opt/certbot/bin/certbot
 install/nginxproxymanager-install.sh	pxs_unpack "https://openresty.org/download/openresty-1.31.9.1.tar.gz" /opt/openresty || exit 115
@@ -151,7 +151,7 @@ install/vaultwarden-install.sh	curl -qkfsS --retry 10 --retry-delay 2 --retry-co
 install/zigbee2mqtt-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/zigbee2mqtt-install.sh	_cs_source_func lxc/install.func
 install/zigbee2mqtt-install.sh	_cs_source_func lib/forge.func
-install/zigbee2mqtt-install.sh	$STD apt-get install -y build-essential python3 xz-utils util-linux
+install/zigbee2mqtt-install.sh	$STD apt-get install -y build-essential git python3 xz-utils util-linux
 install/zigbee2mqtt-install.sh	pxs_unpack "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$arch.tar.xz" /opt/node || exit 115
 install/zigbee2mqtt-install.sh	pxs_unpack "https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz" /opt/pnpm || exit 115
 install/zigbee2mqtt-install.sh	pxs_unpack "https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4" /opt/zigbee2mqtt || exit 115
@@ -263,7 +263,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 624c56faaf24ffec02700e5f4b8751bdb093bef4e07a73c15e5728128da82d2c
+updates/guest.py	sha256 35684907eabfed2ac32bb5eba1d3514971129eba52b656430af657e182e787d2
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -449,12 +449,27 @@ updates/guest.py	done("Installed digest matches the stable Docker Hub tag.")
 updates/guest.py	require(app in (NPM, Z2M), "Unsupported source")
 updates/guest.py	download(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", path, 2**20)
 updates/guest.py	url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+updates/guest.py	if shutil.which("git", path=ENV["PATH"]):
+updates/guest.py	note("Git is missing. Official source updates need Git.")
+updates/guest.py	note("Choose Update to install Git from configured Debian repositories.")
+updates/guest.py	if not confirm("Check the Debian package plan for Git and its dependencies?"):
+updates/guest.py	step("Refreshing signed package indexes for Git", 36)
+updates/guest.py	run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+updates/guest.py	command = ("apt-get", "--no-remove", "--no-install-recommends", "install", "git")
+updates/guest.py	run(*command, "--simulate", stream=True)
+updates/guest.py	if not confirm("Install Git and its dependencies from configured Debian repositories?"):
+updates/guest.py	step("Installing Git", 40)
+updates/guest.py	run(*command, "-y", stream=True, limit=1800)
+updates/guest.py	require(shutil.which("git", path=ENV["PATH"]), "Git is still missing after installation")
+updates/guest.py	run("git", "--version")
+updates/guest.py	done("Git is ready for source updates.")
+updates/guest.py	if app in (NPM, Z2M) and not ALPINE and (opts.check or not row):
 updates/guest.py	url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz"
 updates/guest.py	paths = [root] + ([Path("/data")] if app == NPM else [])
 updates/guest.py	if app == NPM:
+updates/guest.py	if unsigned and app in (NPM, Z2M) and not ensure_source_git(False):
 updates/guest.py	candidate = work / "source"
 updates/guest.py	run("docker", "pull", IMAGE + target, stream=True, limit=1800)
-updates/guest.py	require(shutil.which("git", path=ENV["PATH"]), "Install Git from the OS repository first.")
 updates/guest.py	Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
 updates/guest.py	NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
 updates/guest.py	download(url, work / "source.tar.gz", 256 << 20, row["sha256"])

@@ -19,7 +19,7 @@ umask 022
 
 setup_deb_based() {
   msg_info "Installing Dependencies"
-  $STD apt-get install -y build-essential python3 xz-utils util-linux
+  $STD apt-get install -y build-essential git python3 xz-utils util-linux
   msg_ok "Installed Dependencies"
 
   local arch

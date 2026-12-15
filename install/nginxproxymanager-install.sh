@@ -22,6 +22,7 @@ $STD apt install -y \
   apache2-utils \
   logrotate \
   build-essential \
+  git \
   libpcre2-dev \
   libssl-dev \
   zlib1g-dev \

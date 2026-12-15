@@ -1407,6 +1407,29 @@ def adguard_binary(work, archive, target):
     return folder
 
 
+def ensure_source_git(check):
+    if shutil.which("git", path=ENV["PATH"]):
+        return True
+    note("Git is missing. Official source updates need Git.")
+    if check:
+        note("Choose Update to install Git from configured Debian repositories.")
+        return False
+    if not confirm("Check the Debian package plan for Git and its dependencies?"):
+        return False
+    step("Refreshing signed package indexes for Git", 36)
+    run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+    command = ("apt-get", "--no-remove", "--no-install-recommends", "install", "git")
+    run(*command, "--simulate", stream=True)
+    if not confirm("Install Git and its dependencies from configured Debian repositories?"):
+        return False
+    step("Installing Git", 40)
+    run(*command, "-y", stream=True, limit=1800)
+    require(shutil.which("git", path=ENV["PATH"]), "Git is still missing after installation")
+    run("git", "--version")
+    done("Git is ready for source updates.")
+    return True
+
+
 def migration(app, opts):
     root = ROOTS[app]
     require(root.resolve() == root and root.is_dir() and not root.is_mount(), "Expected stock guest layout")
@@ -1424,6 +1447,8 @@ def migration(app, opts):
         row = catalog(work, app, current, opts.approved)
         if not row and not opts.approved and not (work / "install-only").exists():
             row = publisher(work, app, current)
+            if app in (NPM, Z2M) and not ALPINE and (opts.check or not row):
+                ensure_source_git(opts.check)
         if not row:
             return
         target = row["to"]
@@ -1453,6 +1478,8 @@ def migration(app, opts):
             require(config["database"]["knex"]["connection"]["filename"] == "/data/database.sqlite"
                     and Path("/data/database.sqlite").is_file() and not Path("/data/database.sqlite").is_symlink(),
                     "Expected local SQLite")
+        if unsigned and app in (NPM, Z2M) and not ensure_source_git(False):
+            return
         step("Preparing the application", 45)
         candidate = work / "source"
         if app == "adguard":
@@ -1460,7 +1487,6 @@ def migration(app, opts):
         elif app == CWA:
             run("docker", "pull", IMAGE + target, stream=True, limit=1800)
         elif unsigned:
-            require(shutil.which("git", path=ENV["PATH"]), "Install Git from the OS repository first.")
             official_source(work, app, target, pin)
         else:
             url = {

@@ -337,6 +337,67 @@ class Nine(unittest.TestCase):
             (self.root / ".pxs-history").write_text("a"*64)
             self.assertRaises(RuntimeError, g.image_candidate, "b"*64, "4.2.0", "a"*64)
 
+    def test_fresh_source_builds_include_git(self):
+        for app in (g.Z2M, g.NPM):
+            script = (ROOT / "install" / (app + "-install.sh")).read_text()
+            deps = script.replace("\\\n", " ").split("Installed Dependencies")[0]
+            self.assertRegex(deps, r"apt(?:-get)? install -y [^\n]*\bgit\b")
+        self.assertNotIn("git", (ROOT / "install/zigbee2mqtt-install.sh").read_text().split("setup_alpine()")[1])
+
+    def test_git_preflight_read_only_and_current(self):
+        self.mock("health")
+        self.mock("catalog").return_value = None
+        self.mock("publisher").return_value = None
+        self.mock("current_version").return_value = "2.0.0"
+        consent = self.mock("confirm")
+        consent.return_value = False
+        with patch.dict(g.ROOTS, {g.NPM: self.root, g.Z2M: self.root}), \
+                patch.object(shutil, "which", return_value=None) as which:
+            for app in (g.NPM, g.Z2M):
+                self.opts.check = True
+                g.migration(app, self.opts)
+                consent.assert_not_called()
+                self.opts.check = False
+                g.migration(app, self.opts)
+                consent.assert_called_once()
+                consent.reset_mock()
+            which.return_value = "/usr/bin/git"
+            g.migration(g.NPM, self.opts)
+            consent.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_git_install_plan_cancel_and_success(self):
+        consent = self.mock("confirm")
+        consent.side_effect = [True, False, True, True]
+        with patch.object(shutil, "which", side_effect=[None, None, "/usr/bin/git"]):
+            self.assertFalse(g.ensure_source_git(False))
+            self.assertEqual(self.run.call_count, 2)
+            self.assertIn("--simulate", self.run.call_args.args)
+            self.assertTrue(g.ensure_source_git(False))
+        calls = [c.args for c in self.run.call_args_list]
+        self.assertEqual(calls[-4], ("apt-get", "--error-on=any", "update"))
+        self.assertEqual(calls[-2], ("apt-get", "--no-remove", "--no-install-recommends", "install", "git", "-y"))
+        self.assertEqual(calls[-1], ("git", "--version"))
+
+    def test_git_failure_stops_before_source_fetch(self):
+        self.mock("health")
+        self.mock("current_version").return_value = g.BASELINE[g.Z2M]
+        self.mock("catalog").return_value = None
+        self.fixture(g.Z2M, "2.14.5")
+        self.mock("unsigned_consent").return_value = True
+        self.mock("confirm").return_value = True
+        fetch = self.mock("official_source")
+        deploy = self.mock("deploy")
+        self.opts.check = False
+        with patch.dict(g.ROOTS, {g.Z2M: self.root}), patch.object(Path, "read_text", return_value=""), \
+                patch.object(shutil, "which", return_value=None):
+            for failed in range(4):
+                self.run.side_effect = [b""] * failed + [RuntimeError("APT failed")]
+                with self.assertRaisesRegex(RuntimeError, "APT failed|still missing"):
+                    g.migration(g.Z2M, self.opts)
+        fetch.assert_not_called()
+        deploy.assert_not_called()
+
     def test_git_tag_changed(self):
         self.run.return_value = b"d"*40
         self.assertRaisesRegex(RuntimeError, "tag changed", g.official_source,
