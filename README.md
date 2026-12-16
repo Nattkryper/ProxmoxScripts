@@ -2,7 +2,7 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
-## v0.7.1 · Graphical installs and maintenance
+## v0.8.0 · Graphical installs and maintenance
 
 Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. The menu includes nine installers and two optional host tools. Select **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.
 
@@ -10,7 +10,9 @@ Choose **11 · [PVE LXC & VM IP Tags](docs/ip-tags.md)** or run `pxs1 add-iptag`
 
 New LXCs and Docker VMs come with the permanent `update` command. Each run fetches the latest compatible signed updater, verifies its SHA-256 and checks for rollback. Run `update --verify` to verify it without starting the menu or `update --check` for an application check. Internet access is required. No application updates run unattended.
 
-For Home Assistant OS use `/opt/proxmoxscripts/haos/<VMID>/update` on the creating node. Existing guests are unchanged. Review the [nine update paths and recovery limits](updates/README.md) before making changes. The signed [catalog](release/v0.7.1/updates.json) contains no individual migrations. AdGuard Home can install newer stable versions after publisher verification. Nginx Proxy Manager, Debian Zigbee2MQTT and Calibre-Web-Automated can use official sources without per-version owner approval. Review the source link and pinned identifier carefully. Without a verified publisher signature, a compromised source could supply malicious code. **Cancel** is the default. Continuing requires a separate restart confirmation. Fresh Debian Zigbee2MQTT and Nginx Proxy Manager installs include Git. On existing guests, choose Update to review the package plan and install Git if missing. Check mode only reports the missing dependency. Alpine Zigbee2MQTT uses APK.
+Run `update` to check application versions, system packages and service health. **Update everything** appears when both stages are available. Each stage needs approval. A successful application update stays installed if the system step is cancelled or fails. Find Vaultwarden’s **Set or change admin token** under **Advanced options**.
+
+For Home Assistant OS use `/opt/proxmoxscripts/haos/<VMID>/update` on the creating node. Existing guests are unchanged. Review the [nine update paths and recovery limits](updates/README.md) before making changes. The signed [catalog](release/v0.8.0/updates.json) contains no individual migrations. AdGuard Home can install newer stable versions after publisher verification. Nginx Proxy Manager, Debian Zigbee2MQTT and Calibre-Web-Automated can use official sources without per-version owner approval. Review the source link and pinned identifier carefully. Without a verified publisher signature, a compromised source could supply malicious code. **Cancel** is the default. Continuing requires a separate restart confirmation. Fresh Debian Zigbee2MQTT and Nginx Proxy Manager installs include Git. On existing guests, choose **Advanced options → Install missing Git** to review the package plan if needed. Check mode only reports the missing dependency. Alpine Zigbee2MQTT uses APK.
 
 ### Graphical setup
 
@@ -29,7 +31,7 @@ Use this once on a node without graphical `pxs1` or inside each older supported 
 
 Run `pxs1` in a terminal at least 64 columns by 18 rows with whiptail installed. Choose an item with the arrow keys and Enter. The blue confirmation defaults to Back. Start re-verifies the pinned kit, checks that the chosen entry belongs to the signed inventory and runs the verified installer. Direct application commands also use the confirmation. Small terminals and missing whiptail retain the signed text interface. The signed verifier and local rollback record are unchanged.
 
-The bootstrap and launcher have pinned SHA-256 hashes. Both are also listed in the signed v0.7.1 manifest. The setup block verifies its downloads by checksum. The installed launcher authenticates the release using the embedded owner key. Guest setup checks the pinned updater checksum. Independently verify the setup digest before first use.
+The bootstrap and launcher have pinned SHA-256 hashes. Both are also listed in the signed v0.8.0 manifest. The setup block verifies its downloads by checksum. The installed launcher authenticates the release using the embedded owner key. Guest setup checks the pinned updater checksum. Independently verify the setup digest before first use.
 
 Then open the menu with
 
@@ -45,9 +47,9 @@ The node needs access to api.github.com and raw.githubusercontent.com. Network e
 
 ### Verify before installing
 
-Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.7.1) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
+Use `pxs1 verify` to download and check the latest signed bundle without creating a guest. Requires Bash, curl, coreutils, Python 3.9+ and OpenSSH with SSH signature verification. Independently confirm the trusted signing fingerprint `SHA256:Jx7ve6tGZsaX29mp43kS00443W2hvftu3qrejVRqTGw`. Check [signed files](release/v0.8.0) and [withdrawal instructions](docs/signing.md). The old fixed [v0.1.0 instructions](https://github.com/Nattkryper/ProxmoxScripts/tree/v0.1.0) cover the original five applications only.
 
-**Scope.** The owner reported successful testing of the nine apps and graphical lab menu on earlier builds. The owner also reported all four v0.4.0 updater tests and the permanent guest launcher trial worked. The owner previewed the v0.7.0 warning and source links. The combined kit has offline coverage. Live v0.7.1 installs, Git repair and official-source upgrades remain unverified. Live hardware changes, rollback, every OS variant, network behavior and all upgrade paths remain unverified. Some scripts retain pilot warnings. Back up before installing.
+**Scope.** The owner reported successful testing of the nine apps and graphical lab menu on earlier builds. The owner also reported all four v0.4.0 updater tests and the permanent guest launcher trial worked. The owner previewed the v0.7.0 warning and source links. The owner previewed the Vaultwarden and Zigbee2MQTT menus. The combined kit has offline coverage. Live v0.8.0 installs, Git repair and official-source upgrades remain unverified. Live hardware changes, rollback, every OS variant, network behavior and all upgrade paths remain unverified. Some scripts retain pilot warnings. Back up before installing.
 
 **Before deploying.** Restrict management access and claim admin accounts immediately. Check Docker VM root login settings, configure trusted TLS for Vaultwarden and keep port 81 private. Mosquitto uses plaintext port 1883. Use copies for Calibre imports. Read the [four new application notes](docs/four-lxcs.md).
 
