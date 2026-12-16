@@ -104,9 +104,38 @@ class BlueScreen(unittest.TestCase):
         self.assertFalse(self.ui.timer.is_alive())
         calls = self.gauge.return_value.stdin.write.call_args_list
         self.assertIn("XXX\n5\n", calls[0].args[0])
-        self.assertIn("XXX\n100\nPrevious  Verifying the archive\nFinished\n\nElapsed", calls[-1].args[0])
+        self.assertIn("XXX\n100\nFinished\n\n\nElapsed", calls[-1].args[0])
         self.assertIn("--msgbox", self.run.call_args.args[0])
         self.assertIn("Verified", self.run.call_args.args[0])
+
+    def test_gauge_fits_small_console_and_replaces_old_text(self):
+        for app in ("vaultwarden", g.Z2M):
+            self.ui.title = g.NAMES[app] + "  |  Checking updates"
+            g.step("Checking service health", 5)
+            for label in ("Verifying the Vaultwarden 1.37.5 Git tag",
+                          "Verifying the signed migration catalog",
+                          "Checking the release signature and verifying the downloaded files",
+                          "Checking for system updates"):
+                g.step(label, 25)
+                frame = self.gauge.return_value.stdin.write.call_args.args[0].splitlines()
+                self.assertEqual(len(frame), 7)
+                self.assertEqual(" ".join(frame[2:4]).strip(), label)
+                self.assertLessEqual(max(map(len, frame[2:4])), 48)
+                self.assertTrue(frame[5].startswith("Elapsed "))
+                self.assertNotIn("Previous", " ".join(frame))
+            args = self.gauge.call_args.args[0]
+            self.assertLess(int(args[-2]), 64)
+            self.assertLess(int(args[-3]), 18)
+            self.ui.close()
+
+    def test_no_event_feed_in_either_menu(self):
+        self.run.return_value = subprocess.CompletedProcess([], 1, stderr="")
+        for app in g.NAMES:
+            for preview in (True, False):
+                self.assertEqual(g.advanced(app, "", preview), "exit")
+                labels = " ".join(self.run.call_args.args[0])
+                self.assertNotIn("events", labels.lower())
+                self.assertIn("Check service health", labels)
 
     def test_preview_scan_then_back_and_exit(self):
         self.run.side_effect = [subprocess.CompletedProcess([], code, stderr=value)

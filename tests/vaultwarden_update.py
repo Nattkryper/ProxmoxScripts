@@ -81,7 +81,7 @@ class Lab(unittest.TestCase):
         token = self.patch("admin_token")
         with patch.object(sys.stdin, "isatty", return_value=True), patch.object(
                 sys.stdout, "isatty", return_value=True), patch("builtins.input",
-                side_effect=["bad", "1", "2", "3", "4", "5", "q", "0"]):
+                side_effect=["bad", "1", "2", "3", "4", "4", "q", "0"]):
             for _ in range(6):
                 vw.dispatch(Namespace(install=False, check=False, approved=None, haos=None))
         self.assertEqual(execute.call_count, 2)

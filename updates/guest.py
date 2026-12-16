@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import time
 import threading
+import textwrap
 
 APP = Path("/opt/vaultwarden")
 UNIT = Path("/etc/systemd/system/vaultwarden.service")
@@ -161,14 +162,14 @@ def stage(work, local, manifest=None):
         doc = approved(work, manifest.resolve())
         tag = doc["server"]
     else:
-        step("Looking up the latest stable Vaultwarden release", 18)
+        step("Checking for Vaultwarden updates", 18)
         download(LATEST, work / "latest", 2**20)
         info = json.loads((work / "latest").read_bytes())
         require(info["draft"] is False and info["prerelease"] is False, "Expected stable release")
         tag = info["tag_name"]
     require(version(tag) >= version(local[0]), "Refusing server downgrade")
-    step(f"Checking Vaultwarden {tag} against the signed manifest" if manifest else
-         f"Fetching Vaultwarden {tag} and checking its Git tag signature", 25)
+    step(f"Checking the Vaultwarden {tag} manifest" if manifest else
+         f"Verifying the Vaultwarden {tag} Git tag", 25)
     if manifest:
         download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
                  work / "server.tar", 64 << 20, doc["server_sha256"])
@@ -184,7 +185,7 @@ def stage(work, local, manifest=None):
     require(not manifest or doc["web"] == web, "Manifest pairing mismatch")
     url = WEB_URL.format(web)
     archive = work / "web.tar.gz"
-    step(f"Downloading and verifying the matching Web Vault {web}", 38)
+    step(f"Verifying Web Vault {web}", 38)
     download(url, archive, 128 << 20, doc["web_sha256"] if manifest else None)
     if not manifest:
         download(url + ".asc", work / "web.asc", 32768)
@@ -344,7 +345,7 @@ def activate(work, target):
     shutil.copy2(UNIT, save / UNIT.name)
     try:
         service("stop")
-        step("Copying the installation and checking SQLite integrity", 80)
+        step("Backing up and checking the database", 80)
         run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
         check_copy(new)
         shutil.copyfile(work / "vaultwarden", new / BIN)
@@ -395,7 +396,6 @@ class Screen:
     """One terminal owner at a time. Only fixed labels and local summaries go to the gauge."""
     def __init__(self):
         self.gauge = None
-        self.previous = ""
         self.title = "Update"
         self.percent = 0
         self.stop = threading.Event()
@@ -431,8 +431,7 @@ class Screen:
         with self.writer:
             minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
             try:
-                history = f"Previous  {self.previous[:44]}\n" if self.previous else ""
-                self.gauge.stdin.write(f"XXX\n{self.percent}\n{history}{self.label}\n\n"
+                self.gauge.stdin.write(f"XXX\n{self.percent}\n{self.label}\n\n"
                                        f"Elapsed {minutes:02d}:{seconds:02d}\nXXX\n")
                 self.gauge.stdin.flush()
             except BrokenPipeError:
@@ -446,12 +445,15 @@ class Screen:
     def progress(self, percent, label):
         # Never treat subprocess output as whiptail's XXX control protocol.
         with self.writer:
-            self.previous = getattr(self, "label", "") if self.percent else ""
             self.percent = max(self.percent, percent)
-            self.label = " ".join(label.split())[:98]
+            # Reserve two rows inside the 60-column box, including on a 64x18 console.
+            lines = textwrap.wrap(" ".join(label.split()), width=48, max_lines=2, placeholder="...")
+            self.label = "\n".join(lines).ljust(1)
+            if len(lines) < 2:
+                self.label += "\n"
         if self.gauge is None:
             self.gauge = subprocess.Popen(self.command(self.title) +
-                                          ["--gauge", "Starting...", "10", "60", "0"],
+                                          ["--gauge", "Starting...\n \n \nElapsed 00:00", "11", "60", "0"],
                                           env=self.env, stdin=subprocess.PIPE, text=True)
             self.stop.clear()
             self.timer = threading.Thread(target=self.tick, daemon=True)
@@ -609,7 +611,7 @@ def scan(app):
     # Never bypass a failed application or repository check with a system upgrade.
     if candidate is not None:
         try:
-            step("Checking available system packages", 82)
+            step("Checking for system updates", 82)
             count = system_count(app, packaged)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             note("System check failed. " + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__))
@@ -646,8 +648,6 @@ def dashboard_options(app, candidate, count, state):
 def advanced(app, report, preview):
     actions = [("details", "Versions and check details"), ("retry", "Check again"),
                ("health", "Check service health")]
-    if not ALPINE and app != CWA:
-        actions.append(("logs", "Recent service events"))
     if not preview:
         if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
             actions.append(("git", "Install missing Git"))
@@ -660,17 +660,6 @@ def advanced(app, report, preview):
             details("Check details", report)
         elif choice == "health":
             details(NAMES[app], service_status(app))
-        elif choice == "logs":
-            # Never display app messages, credentials or client addresses.
-            raw = run("journalctl", "--no-pager", "-u", SERVICES.get(app, app), "-n", "25",
-                      "-o", "json", "--output-fields=PRIORITY")
-            lines = []
-            for entry in raw.splitlines():
-                event = json.loads(entry)
-                stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(event["__REALTIME_TIMESTAMP"])/1e6))
-                level = int(event.get("PRIORITY", 6))
-                lines.append(f"{stamp}   priority {level}")
-            details("Recent events  |  Local time", "\n".join(lines) or "No events")
         else:
             return choice
 
@@ -680,7 +669,7 @@ def dashboard(app, opts):
     preview = getattr(opts, "preview_menu", False)
     while True:
         if screen:
-            screen.title = NAMES[app] + "  |  Checking for updates"
+            screen.title = NAMES[app] + "  |  Checking updates"
             screen.notes.clear()
             screen.percent = 0
         candidate, count, state = scan(app)
@@ -1093,7 +1082,7 @@ def haos(vmid, mac, check):
         if part != "retry":
             break
     if part != "exit" and confirm(f"Run native Home Assistant {part} operation on VM {vmid}?"):
-        step(f"Waiting for the native Home Assistant {part} operation", 60)
+        step(f"Waiting for Home Assistant {part}", 60)
         ha(part, "new" if part == "backups" else "update")
         done("Native command returned successfully. Verify completion in Home Assistant after restart.")
 
@@ -1425,7 +1414,7 @@ def deploy(app, root, candidate, target, image_version=None):
     held = CWA + "-" + save.name.lstrip(".")
     note(f"Retain private recovery directory: {save}")
     try:
-        step("Stopping the service and saving the original installation", 75)
+        step("Stopping the service and saving a backup", 75)
         if app == CWA:
             run("docker", "stop", CWA)
         else:
@@ -1592,7 +1581,7 @@ def image_candidate(current, target, pin):
 def publisher(work, app, current):
     # Release metadata is a discovery hint, never permission to run code.
     repo, prefix = PUBLISHERS[app]
-    step("Looking up the stable publisher release", 30)
+    step("Checking for the latest release", 30)
     path = work / "publisher.json"
     download(f"https://api.github.com/repos/{repo}/releases/latest", path, 2**20)
     info = json.loads(path.read_bytes())
@@ -1715,7 +1704,7 @@ def migration(app, opts):
             return
         target = row["to"]
         if app == "adguard":
-            step("Checking the AdGuard archive and publisher signature", 40)
+            step("Verifying the AdGuard release signature", 40)
             url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{target}/AdGuardHome_linux_{row['arch']}.tar.gz"
             download(url, work / "vendor.tar.gz", 256 << 20, row["sha256"])
             verified = adguard_binary(work, work / "vendor.tar.gz", target)
@@ -1857,7 +1846,7 @@ def execute(opts, staging):
     for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
         require(shutil.which(cmd, path=ENV["PATH"]), "Missing dependency: " + cmd)
     require(shutil.disk_usage(staging).free > 1 << 30, "Need 1 GiB free for staging")
-    step("Checking service configuration and local health", 10)
+    step("Checking Vaultwarden configuration", 10)
     layout()
     healthy()
     local = installed()
@@ -1886,7 +1875,7 @@ def execute(opts, staging):
         space()
         if local[0] != target[0]:
             require(shutil.disk_usage(APP).free > 6 << 30, "Need 6 GiB free for build")
-            step("Verifying the Rust toolchain and compiling Vaultwarden", 50)
+            step("Verifying Rust and building Vaultwarden", 50)
             build(work, target[0])
         else:
             shutil.copyfile(APP / BIN, work / "vaultwarden")
