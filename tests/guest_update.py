@@ -152,6 +152,37 @@ class BlueScreen(unittest.TestCase):
                 self.assertNotIn("events", labels.lower())
                 self.assertIn("Check service health", labels)
 
+    def test_advanced_actions_match_in_preview_and_full_menu(self):
+        self.run.return_value = subprocess.CompletedProcess([], 1, stderr="")
+        for alpine in (False, True):
+            with patch.object(g, "ALPINE", alpine), patch.object(shutil, "which", return_value=None):
+                for app in (set(g.APK) | {"adguard"} if alpine else set(g.NAMES) - {"haos"}):
+                    menus = []
+                    for preview in (True, False):
+                        self.assertEqual(g.advanced(app, "", preview), "exit")
+                        args = self.run.call_args.args[0]
+                        menus.append(args[args.index("--menu") + 5:])
+                    self.assertEqual(*menus)
+                    self.assertIn("Restart " + g.NAMES[app], menus[0])
+                    self.assertEqual("Set or change admin token" in menus[0], app == "vaultwarden")
+                    self.assertEqual("Install missing Git" in menus[0], not alpine and app in (g.Z2M, g.NPM))
+
+    def test_preview_explains_actions_without_executing(self):
+        with patch.object(shutil, "which", return_value=None), patch.object(g, "ALPINE", False), \
+                patch.object(g, "perform") as perform, patch.object(g, "admin_token") as token, \
+                patch.object(g, "scan", return_value=(None, None, "Check failed")):
+            for app, action in (("vaultwarden", "token"), (g.NPM, "git"), ("mqtt", "restart")):
+                with patch.object(g, "select", side_effect=["advanced", action, "exit", "exit"]), \
+                        patch.object(g, "details") as details:
+                    g.dashboard(app, Namespace(preview_menu=True))
+                    details.assert_called_once()
+                    self.assertEqual(details.call_args.args[0], "Preview only")
+                    if action == "token":
+                        self.assertIn("/admin", details.call_args.args[1])
+            perform.assert_not_called()
+            token.assert_not_called()
+            self.run.assert_not_called()
+
     def test_preview_scan_then_back_and_exit(self):
         self.run.side_effect = [subprocess.CompletedProcess([], code, stderr=value)
                                 for code, value in [(0, "1"), (0, "1"), (0, ""), (1, ""), (1, "")]]
@@ -167,7 +198,7 @@ class BlueScreen(unittest.TestCase):
         self.assertIn("Advanced options", first)
         self.assertIn("Preview only", " ".join(first))
         self.assertNotIn("Update everything", first)
-        self.assertNotIn("Restart AdGuard Home", self.run.call_args_list[1].args[0])
+        self.assertIn("Restart AdGuard Home", self.run.call_args_list[1].args[0])
 
     def test_package_cancel_before_install(self):
         with patch.object(g, "ALPINE", False):

@@ -263,7 +263,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 b52eabafc742381a6f4f4f46a2403949dd01efd9f1e92730859668934c31ae4b
+updates/guest.py	sha256 4ada8556866de75faf5e4792e03489ac7e6a5212527432a73bd63f7d9591b266
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -328,6 +328,8 @@ updates/guest.py	missing = app in (NPM, Z2M) and not ALPINE and not shutil.which
 updates/guest.py	status += " / Git missing"
 updates/guest.py	if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
 updates/guest.py	actions.append(("git", "Install missing Git"))
+updates/guest.py	elif preview and choice in ("git", "token", "restart"):
+updates/guest.py	"git": "The full menu offers to review the package plan before installing Git. No packages installed.",
 updates/guest.py	if choice == "git":
 updates/guest.py	run("docker", "restart", CWA)
 updates/guest.py	step("Rechecking the application and source", 5)

@@ -633,18 +633,27 @@ def dashboard_options(app, candidate, count, state):
 def advanced(app, report, preview):
     actions = [("details", "Versions and check details"), ("retry", "Check again"),
                ("health", "Check service health")]
-    if not preview:
-        if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
-            actions.append(("git", "Install missing Git"))
-        if app == "vaultwarden":
-            actions.append(("token", "Change admin token"))
-        actions.append(("restart", "Restart " + NAMES[app]))
+    if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
+        actions.append(("git", "Install missing Git"))
+    if app == "vaultwarden":
+        actions.append(("token", "Set or change admin token"))
+    actions.append(("restart", "Restart " + NAMES[app]))
+    heading = "Preview only  |  Changes disabled" if preview else "Maintenance and diagnostics"
     while True:
-        choice = select(NAMES[app] + "  |  Advanced", "Maintenance and diagnostics", actions, "Back")
+        choice = select(NAMES[app] + "  |  Advanced", heading, actions, "Back")
         if choice == "details":
             details("Check details", report)
         elif choice == "health":
             details(NAMES[app], service_status(app))
+        elif preview and choice in ("git", "token", "restart"):
+            explanation = {
+                "token": "The admin token allows access to Vaultwarden's /admin page for invitations and settings. "
+                         "The full menu asks for a new token twice and restarts Vaultwarden after saving. "
+                         "No token is requested or changed in preview.",
+                "git": "The full menu offers to review the package plan before installing Git. No packages installed.",
+                "restart": "The full menu asks before restarting the service. No restart performed.",
+            }
+            details("Preview only", explanation[choice])
         else:
             return choice
 
