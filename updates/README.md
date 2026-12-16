@@ -10,7 +10,7 @@ Keep the signed manifest path and hash field, signer, SSH namespace, Python entr
 
 Run `python tests/guest_launcher.py` for offline checks. The owner reported the permanent launcher trial worked with v0.4.0. Guest installation and promotion across real releases still need isolated testing.
 
-## Update Manager in v0.8.0
+## Update Manager in v0.8.1
 
 Run `update` in the guest. Opening the menu can refresh APT or APK caches, run configured index hooks, check local services and download release metadata or artifacts. No application upgrade starts without approval. Use `update --check` for an application check or `update --verify` to verify only the signed updater.
 
@@ -20,7 +20,7 @@ The menu checks service health, the application and system packages before showi
 
 The owner previewed the Vaultwarden and Zigbee2MQTT menus during development. Live combined upgrades and recovery still need testing on an isolated clone with an independent backup. A failed catalog signature, malformed response or unavailable service blocks the affected upgrade. Local `--approved` never enables alternate discovery.
 
-## Official-source updates in v0.8.0
+## Official-source updates in v0.8.1
 
 Use `update --check` to see available releases or `update` for the menu. Existing permanent launchers fetch this signed updater automatically. Check the publisher's release notes, test a backup and try migrations on an isolated clone first. Fresh Nginx Proxy Manager and Debian Zigbee2MQTT guests include Git. On older installations, **Advanced options → Install missing Git** offers to refresh APT indexes and simulate the Git installation even when the app is current. Review the plan and confirm installation separately. Check mode only reports missing Git. A failed or declined Git installation stops the source build. APT uses configured repositories and package hooks with removals disabled. Git and dependencies stay installed if the build later fails. Alpine Zigbee2MQTT continues to use APK.
 
@@ -78,9 +78,9 @@ For copied deployments keep the printed private recovery directory. After a fail
 
 ## YubiKey migration policy
 
-AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. v0.3.0, v0.4.0, v0.5.0, v0.6.0, v0.7.0, v0.7.1 and v0.8.0 each ship an empty signed catalog. Each later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
+AdGuard Home, Calibre-Web-Automated, Nginx Proxy Manager and Debian Zigbee2MQTT look up the project's latest release. The pinned v0.2.0 signature authorizes fresh installs only. It reports the recorded baseline, without claiming upstream freshness. v0.3.0, v0.4.0, v0.5.0, v0.6.0, v0.7.0, v0.7.1, v0.8.0 and v0.8.1 each ship an empty signed catalog. Each later release must include `release/<tag>/updates.json` and `updates.json.sig` signed separately by the embedded project security key using SSH namespace `proxmoxscripts-updates-v1`. A local pair may be supplied with --approved and its matching .sig. Never use the Vaultwarden namespace here. Signature errors stop the operation.
 
-The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. The v0.8.0 catalog contains no transitions. Never approve incompatible runtime or schema changes through this format.
+The JSON object has project (Nattkryper/ProxmoxScripts), release (stable tag starting at v0.3.0) and transitions (array). Each entry has exactly app, arch (amd64 or arm64), os (debian or alpine), from, to and sha256. Use numeric versions without v and the exact archive hash. For Calibre use bare Docker digests, with to equal to sha256. The client rejects multiple applicable rows, invalid digests, non-increasing numeric upgrades and previously recorded Calibre images. An empty array approves no migrations. The release hint can be stale. The v0.8.1 catalog contains no transitions. Never approve incompatible runtime or schema changes through this format.
 
 For catalog entries, the owner must separately review the exact transition, dependency and privacy changes, native builds, test results and restore procedure. No scripts or URLs come from the manifest. Node and OpenResty runtime upgrades need separate review. Automatic framework updates remain disabled.
 
@@ -94,7 +94,7 @@ Use the exact commit and SHA-256 supplied with the test command. Run as root ins
 
 The numbered menu follows vendor/core/ui/menu.func and ct/vaultwarden.sh. It waits for input instead of timing out. To undo this lab setup remove only the matching local symlink and lab file, then start a new shell.
 
-### Vaultwarden admin controls (unsigned test branch)
+### Vaultwarden admin controls (v0.8.1)
 
 Use a backed-up disposable clone with the stock service. In Advanced options, setting a new token enables the panel. Enter at least 24 characters twice in the hidden prompt. The updater uses local Argon2id. Disabling removes the active token and keeps a commented hash in the service environment for reactivation. Enabling reuses that hash or prompts for a new token if none is available. The updater refuses authentication bypass settings.
 

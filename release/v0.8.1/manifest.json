@@ -1,0 +1,87 @@
+{
+  "project": "Nattkryper/ProxmoxScripts",
+  "version": "v0.8.1",
+  "channel": "install-tested",
+  "authorization": "requires detached owner signature",
+  "source_commit": "9402aa032257f55926627e4ce47e14636c82cd2e",
+  "candidate_id": "5b49327050e44b82b3e82205905c2d8ab310e0469ffb39128053848d0820c006",
+  "bundle_sha256": "b5002218b9f9ed21266c74aa3ee0323f61a21e32783f736d043261ea00bef5a1",
+  "upstream": {
+    "https://github.com/community-scripts/ProxmoxVE": "4f806a036f307eab0ce112eb6403895f5dd44d78",
+    "https://github.com/community-scripts/core": "12d3081e45f10ab2cf0d257d16c3e1c6ec0d3854"
+  },
+  "sha256": {
+    "upstream/manifest.json": "1a6c6c31004783fb059dce40d5a3d3224677d1fba7e819c221c7ae78d17c6eab",
+    "upstream/files.json": "80f8fbb266373131e77b9fbe3957a2374e887d2b29d7676a784d0cd083a5f5b3",
+    "upstream/expansion.json": "798aa7ff7f2d93b19336c5d65484a3d05e96a7e1f6cc46852aa33cb41d07f938",
+    "NOTICE.md": "9c1c8854fc7463baec879cf1696fc881a4f7f1f82e2c6a2a348525969d8bc51d",
+    "policy/artifacts.lock": "1bf0081200f78f6caf0e48dc669c644b6b1b859945230de8ebb95af28114f326",
+    "policy/applications.tsv": "4ed5623bb3b271c8f395316f64d452ea44345087e1ee94010e21f2cbfbd4ae17",
+    "policy/execution.tsv": "62f3a53bf6d614be7aaf5bd059a03c927427a8ea538f502b36dd5f70e95da53d",
+    "tools/verify_release.py": "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f",
+    "upstream/four-lxcs.json": "c32c9ab62ada8c735bcb38c727596cf9c7304786e4ea4f2cad30baa9157247aa",
+    "pxs1": "98a6b89b5715c93ac4333b84ee834db6c4bff00ac783ef9bbfd3dbd15f8ac3c9",
+    "tools/setup-graphical.sh": "ea6d61f6faeef9648bfb173127a084b788e2507decf6fb6caaa661d62afa6e39",
+    "updates/guest.py": "9153721419e54bca46a8ada9da7e080a2c32d6ce41ea2fbfcc1cc0ac2658a2e8",
+    "tools/pve/nic-offloading-fix.sh": "41902a92e45ae1fe907e75b9fb44d45dfa951e454278e6fd99e462082a67a60a",
+    "tools/pve/nic-offloading.py": "6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f",
+    "tools/pve/add-iptag.sh": "5cd8d05c972f74f72c61db64b5db0c497f3bb544bb22d01fc140685ec27a8d57",
+    "tools/pve/add-iptag.py": "84b1dab76cb4567c80a43d4b74f965f44cde9470db8c74756fb678d966dd74a5",
+    "install/zigbee2mqtt-install.sh": "85bab965c2b682c697b990f164ddbe7d699ad205741289421650e947158dbfb6",
+    "install/nginxproxymanager-install.sh": "19b24a92f967159f03452917a922556cbf290e43aa451445f3863fee573c152e"
+  },
+  "apps": [
+    "adguard",
+    "docker",
+    "haos",
+    "vaultwarden",
+    "nginxproxymanager",
+    "mqtt",
+    "zigbee2mqtt",
+    "jellyfin",
+    "calibre-web-automated",
+    "nic-offloading-fix",
+    "add-iptag"
+  ],
+  "scope": "Nine installers, two optional host tools and on-demand maintenance. Authorizes updates/guest.py for compatible launchers. With a verified empty or nonmatching catalog, allow newer stable publisher-signed AdGuard versions across release series. Allow official Git commits for Nginx Proxy Manager and Debian Zigbee2MQTT and Docker Hub digests for Calibre-Web-Automated without publisher signatures or per-version owner approval ONLY after an interactive warning and separate restart confirmation. No unattended application upgrades. Fresh Debian Zigbee2MQTT and Nginx Proxy Manager installs include Git. Existing guests can review an APT simulation and approve Git installation. Check mode reports missing Git without installing it. Opening the menu checks application and service status and refreshes package indexes on supported guests. Update everything runs application and system stages with separate approvals. HAOS keeps separate OS, Core and backup actions. Advanced options allow setting or rotating the Vaultwarden admin token despite a saved override and disabling or enabling the panel after confirmation.",
+  "evidence": {
+    "owner_reports": [
+      "Fresh installs on earlier builds across all nine apps",
+      "All nine v0.3.0 lab paths reported working. Individual upgrade and variant details unspecified.",
+      "Graphical launcher and separate Intel NIC lab entry worked. No confirmation of changing hardware settings.",
+      "All four updater tests on c16c752 reported working. No specific version migration, guest variant or recovery test reported.",
+      "The owner reported success with the test launcher at 4acfb63 using the signed v0.4.0 updater. Guest and exact actions unspecified.",
+      "Owner reported successful tagging and yellow/black colors on the standalone IP tag tool at 116b483. Exact variants and DHCP changes unspecified.",
+      "Owner previewed the unsigned source warning with links at 90d6901. No production upgrade or migration reported.",
+      "Owner previewed the Vaultwarden and Zigbee2MQTT menus during development and accepted the revised preview. No live application upgrade reported for v0.8.0.",
+      "Owner reported success with Vaultwarden admin controls on test build 9402aa0. Exact actions and variant not individually confirmed."
+    ],
+    "automation": "129 automated tests including Vaultwarden saved settings, panel toggling, rollback, menu routing, preview restrictions, console cleanup, package plans, cancellation and failure handling. 43 Bash syntax checks, 37 URL locks, policy and Proxmox mocks. ShellCheck 0 errors and 175 inherited warnings.",
+    "unverified": [
+      "Exact combined signed build on Proxmox, including the integrated NIC preview",
+      "NIC changes, persistence and rollback on hardware",
+      "Every OS and architecture variant, reboot, application migrations, recovery and traffic audit",
+      "Fresh v0.5.0 guest provisioning and signed updater promotion on real LXCs, Docker VM and HAOS host",
+      "v0.6.0 combined signed launch on Proxmox, DHCP transitions, multi-node behavior, reboot and cleanup",
+      "Live v0.7.0 installs, builds, service upgrades, rollback and compatibility with future upstream releases.",
+      "Live v0.7.1 fresh installs, Git installation through APT, application upgrades and recovery.",
+      "Signed v0.8.0 on real guests, combined application and system upgrades, HAOS actions, reboot and live recovery.",
+      "Signed v0.8.1 on live guests, Alpine panel controls and live recovery after restart failure."
+    ]
+  },
+  "advisories": [
+    "Original payload retains lab warnings. Docker login defaults may expose root access. Isolate the host and restrict the management network.",
+    "Replace localhost TLS before Vaultwarden use. Restrict port 81 and claim the first proxy admin immediately. Review DNS plugins before use.",
+    "Use a private MQTT network. Port 1883 is unencrypted. Pass through only the required coordinator to Zigbee2MQTT.",
+    "Change Calibre-Web-Automated default credentials immediately. Imports delete staged files. Claim Jellyfin privately.",
+    "Back up before installing. No automatic rollback. Check withdrawals independently.",
+    "Use independent console access for NIC changes. Networking can drop and rollback is best effort. Leave healthy interfaces alone.",
+    "AdGuard requires gpgv and its installed detached signature. No catalog migrations approved. Existing guest menus need separate setup.",
+    "Each update invocation needs network access. Preserve /var/lib/pxs-update/highest. Key changes or incompatible launcher changes require separate setup. The tested permanent launcher needs no reinstall.",
+    "IP tags expose addresses to tag viewers. Exact tag colors apply datacenter-wide. Install the optional timer per node. Preserve /var/lib/pxs-iptag. VMs require a working QEMU guest agent.",
+    "Unsigned official sources can be compromised. Review release notes and test an independent backup. Git required for NPM and Debian Zigbee2MQTT builds. Preserve CWA version and digest records. Permanent launchers fetch the signed updater on demand.",
+    "Git installation trusts configured Debian repositories and package hooks. Installed packages remain if the application upgrade fails. No change to Alpine APK updates.",
+    "Opening the menu contacts release sources and package repositories and can run configured index hooks. Update everything is sequential. A cancelled or failed system step leaves a completed application upgrade in place. Test an independent backup first.",
+    "Admin changes restart Vaultwarden and remove the saved token override while preserving unrelated settings. Disabling retains an inactive hash for reuse. Rotation may leave existing sessions valid. Back up both settings files first."
+  ]
+}
