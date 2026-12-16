@@ -101,10 +101,10 @@ class BlueScreen(unittest.TestCase):
         g.done("Verified")
         g.step("Finished", 100)
         self.ui.result()
-        self.assertFalse(self.ui.timer.is_alive())
+        self.assertIsNone(self.ui.gauge)
         calls = self.gauge.return_value.stdin.write.call_args_list
         self.assertIn("XXX\n5\n", calls[0].args[0])
-        self.assertIn("XXX\n100\nFinished\n\n\nElapsed", calls[-1].args[0])
+        self.assertIn("XXX\n100\n \n" + "Finished".center(56).rstrip() + "\nXXX", calls[-1].args[0])
         self.assertIn("--msgbox", self.run.call_args.args[0])
         self.assertIn("Verified", self.run.call_args.args[0])
 
@@ -118,15 +118,30 @@ class BlueScreen(unittest.TestCase):
                           "Checking for system updates"):
                 g.step(label, 25)
                 frame = self.gauge.return_value.stdin.write.call_args.args[0].splitlines()
-                self.assertEqual(len(frame), 7)
-                self.assertEqual(" ".join(frame[2:4]).strip(), label)
-                self.assertLessEqual(max(map(len, frame[2:4])), 48)
-                self.assertTrue(frame[5].startswith("Elapsed "))
+                self.assertIn(len(frame), (5, 6))
+                self.assertEqual(" ".join(line.strip() for line in frame[3:-1]), label)
+                for line in frame[3:-1]:
+                    self.assertLessEqual(len(line.strip()), 48)
+                    self.assertEqual(line, line.strip().center(56).rstrip())
+                self.assertNotIn("Elapsed", " ".join(frame))
                 self.assertNotIn("Previous", " ".join(frame))
             args = self.gauge.call_args.args[0]
             self.assertLess(int(args[-2]), 64)
             self.assertLess(int(args[-3]), 18)
             self.ui.close()
+
+    def test_exit_resets_terminal_after_closing_gauge(self):
+        g.step("Checking service health", 5)
+        with patch.object(sys, "stdout") as out:
+            out.isatty.return_value = True
+            self.ui.finish()
+            self.gauge.return_value.wait.assert_called_once()
+            out.write.assert_called_once_with("\033[0m\033[2J\033[H")
+            out.flush.assert_called_once()
+            out.reset_mock()
+            out.isatty.return_value = False
+            self.ui.finish()
+            out.write.assert_not_called()
 
     def test_no_event_feed_in_either_menu(self):
         self.run.return_value = subprocess.CompletedProcess([], 1, stderr="")
@@ -206,6 +221,16 @@ class Nine(unittest.TestCase):
         self.run = self.mock("run")
         self.download = self.mock("download")
         stack.enter_context(patch.object(g, "ALPINE", False))
+
+    def test_zigbee_buttons(self):
+        current = ("2.14.4", "2.14.4", False)
+        newer = ("2.14.4", "2.14.5", True)
+        for candidate, count, expected in ((current, 2, ["system"]), (newer, 0, ["app"]),
+                                           (newer, 2, ["all", "app", "system"])):
+            _, actions = g.dashboard_options(g.Z2M, candidate, count, "Healthy")
+            self.assertEqual(list(dict(actions)), expected + ["advanced"])
+            if candidate == newer:
+                self.assertEqual(dict(actions)["app"], "Update Zigbee2MQTT")
 
     def test_startup_status_and_dynamic_actions(self):
         local = ("1.0.0", "1.0.1", True)

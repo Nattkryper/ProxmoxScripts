@@ -17,7 +17,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import threading
 import textwrap
 
 APP = Path("/opt/vaultwarden")
@@ -398,9 +397,6 @@ class Screen:
         self.gauge = None
         self.title = "Update"
         self.percent = 0
-        self.stop = threading.Event()
-        self.started = time.monotonic()
-        self.writer = threading.Lock()
         self.notes = []
         self.env = dict(os.environ, NEWT_COLORS="root=white,blue\nroottext=white,blue")
 
@@ -409,8 +405,6 @@ class Screen:
 
     def close(self):
         if self.gauge is not None:
-            self.stop.set()
-            self.timer.join()
             proc, self.gauge = self.gauge, None
             try:
                 proc.stdin.close()
@@ -427,38 +421,29 @@ class Screen:
         require(p.returncode == 0, "Unable to display dialog. Retry with --text.")
         return p.stderr.rstrip("\r\n")
 
-    def draw(self):
-        with self.writer:
-            minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
-            try:
-                self.gauge.stdin.write(f"XXX\n{self.percent}\n{self.label}\n\n"
-                                       f"Elapsed {minutes:02d}:{seconds:02d}\nXXX\n")
-                self.gauge.stdin.flush()
-            except BrokenPipeError:
-                # A closed display must not abort a restore or leave a service stopped.
-                self.stop.set()
-
-    def tick(self):
-        while not self.stop.wait(1):
-            self.draw()
+    def finish(self):
+        self.close()
+        # Reset the blue background before erasing only the visible terminal.
+        if sys.stdout.isatty():
+            sys.stdout.write("\033[0m\033[2J\033[H")
+            sys.stdout.flush()
 
     def progress(self, percent, label):
-        # Never treat subprocess output as whiptail's XXX control protocol.
-        with self.writer:
-            self.percent = max(self.percent, percent)
-            # Reserve two rows inside the 60-column box, including on a 64x18 console.
-            lines = textwrap.wrap(" ".join(label.split()), width=48, max_lines=2, placeholder="...")
-            self.label = "\n".join(lines).ljust(1)
-            if len(lines) < 2:
-                self.label += "\n"
+        self.percent = max(self.percent, percent)
+        # Whiptail reserves two columns for the border and two for the text margins.
+        width = 60
+        lines = textwrap.wrap(" ".join(label.split()), width=48, max_lines=2, placeholder="...")
+        message = "\n".join(line.center(width - 4).rstrip() for line in lines)
         if self.gauge is None:
             self.gauge = subprocess.Popen(self.command(self.title) +
-                                          ["--gauge", "Starting...\n \n \nElapsed 00:00", "11", "60", "0"],
+                                          ["--gauge", f" \n{message}\n ", "9", str(width), str(self.percent)],
                                           env=self.env, stdin=subprocess.PIPE, text=True)
-            self.stop.clear()
-            self.timer = threading.Thread(target=self.tick, daemon=True)
-            self.timer.start()
-        self.draw()
+        try:
+            self.gauge.stdin.write(f"XXX\n{self.percent}\n \n{message}\nXXX\n")
+            self.gauge.stdin.flush()
+        except BrokenPipeError:
+            # A closed display must not abort a restore or leave a service stopped.
+            self.close()
 
     @staticmethod
     def link_size(height):
@@ -1225,7 +1210,7 @@ def latest(args):
                 os.fsync(fd)
             finally:
                 if ui:
-                    ui.close()
+                    ui.finish()
             if not options.verify:
                 return start_updater(script, tag, args)
     finally:
@@ -1813,7 +1798,12 @@ def main():
         require(sys.argv[1:] == ["--preview-warning"], "Run preview by itself")
         if use_screen(opts):
             screen = Screen()
-        unsigned_consent(NPM, BASELINE[NPM], "0" * 40, preview=True)
+        try:
+            unsigned_consent(NPM, BASELINE[NPM], "0" * 40, preview=True)
+        finally:
+            if screen:
+                screen.finish()
+                screen = None
         return
     import fcntl
     require(os.geteuid() == 0, "Run as root")
@@ -1838,7 +1828,7 @@ def main():
         screen.result(message)
         raise
     finally:
-        screen.close()
+        screen.finish()
         screen = None
 
 
