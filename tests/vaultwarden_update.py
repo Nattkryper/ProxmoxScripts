@@ -1,5 +1,6 @@
 """Offline lab controls. No network, real service, or installer invocation."""
 import hashlib
+import os
 import io
 import json
 from pathlib import Path
@@ -131,21 +132,115 @@ class Lab(unittest.TestCase):
                           ("apt-get", "--no-remove", "upgrade")])
         self.service.assert_not_called()
 
+    HASH = b"$argon2id$v=19$m=65536,t=2,p=1$QUJDRA$QUJDREVGRw"
+
+    def setup_admin(self, alpine=False):
+        env, saved = self.app / ".env", self.app / "data/config.json"
+        self.patch("ALPINE", alpine)
+        self.patch("admin_paths").return_value = env, saved
+        self.patch("confirm").return_value = True
+        self.patch("panel_enabled").return_value = True
+        self.patch("replace_env").side_effect = lambda p, data: p.write_bytes(data)
+        self.patch("admin_file").side_effect = lambda p, *args: p.read_bytes() if p.exists() else None
+        self.run.return_value = self.HASH
+        return env, saved
+
     def test_token_restore(self):
-        path = self.app / ".env"
+        path, saved = self.setup_admin()
         initial = b"ADMIN_TOKEN='old'\nPUSH_ENABLED=false\n"
+        original = b'{"admin_token":"existing","signups_allowed":false}'
+        saved.write_bytes(original)
         path.write_bytes(initial)
         secret = "fixture-secret-never-in-argv"
-        self.run.return_value = b"$argon2id$fixture"
         self.health.side_effect = [RuntimeError("restart failed"), None]
-        write = self.patch("replace_env")
-        write.side_effect = lambda p, data: p.write_bytes(data)
-        with patch("getpass.getpass", return_value=secret), self.assertRaises(RuntimeError):
+        with patch("getpass.getpass", return_value=secret), self.assertRaisesRegex(RuntimeError, "restart failed"):
             vw.admin_token()
         self.assertNotIn(secret, str(self.run.call_args.args))
-        self.assertIn(b"ADMIN_TOKEN='$argon2id$fixture'", write.call_args_list[0].args[1])
+        self.assertIn(self.HASH, vw.replace_env.call_args_list[0].args[1])
         self.assertEqual(path.read_bytes(), initial)
-        self.assertEqual(self.service.call_count, 2)
+        self.assertEqual(saved.read_bytes(), original)
+        self.assertEqual([c.args[0] for c in self.service.call_args_list], ["stop", "start", "stop", "start"])
+
+    def test_saved_override_and_panel_cycle(self):
+        for alpine in (False, True):
+            env, saved = self.setup_admin(alpine)
+            prefix = b"export " if alpine else b""
+            env.write_bytes(prefix + b"ADMIN_TOKEN='old'\n" + prefix + b"SIGNUPS_ALLOWED=false\n")
+            saved.write_text('{"admin_token":"secret","domain":"https://example.invalid","other":{"keep":true}}')
+            with patch.object(vw, "new_token", return_value=self.HASH) as token:
+                vw.admin_token()
+                self.assertEqual(json.loads(saved.read_bytes()), {"domain":"https://example.invalid","other":{"keep":True}})
+                self.assertIn(prefix + b"ADMIN_TOKEN='" + self.HASH + b"'", env.read_bytes())
+                active = env.read_bytes()
+                vw.panel_enabled.side_effect = [True, False, False, True]
+                vw.admin_token(toggle=True)
+                self.assertIn(vw.PAUSED_TOKEN + self.HASH, env.read_bytes())
+                self.assertNotIn(b"DISABLE_ADMIN_TOKEN", env.read_bytes())
+                self.assertNotIn(b"ADMIN_TOKEN='", env.read_bytes())
+                vw.admin_token(toggle=True)
+                self.assertEqual(env.read_bytes(), active)
+                token.assert_called_once()
+
+    def test_enable_without_token_and_cancel(self):
+        env, saved = self.setup_admin()
+        env.write_bytes(b"SIGNUPS_ALLOWED=false\n")
+        saved.write_bytes(b'{"signups_allowed":false}\n')
+        vw.panel_enabled.side_effect = [False, False, True]
+        with patch.object(vw, "new_token", return_value=self.HASH):
+            vw.confirm.return_value = False
+            vw.admin_token(toggle=True)
+            self.service.assert_not_called()
+            vw.confirm.return_value = True
+            vw.admin_token(toggle=True)
+        self.assertIn(self.HASH, env.read_bytes())
+        self.assertEqual(saved.read_bytes(), b'{"signups_allowed":false}\n')
+
+    def test_bypass_and_duplicate_rejected(self):
+        env, saved = self.setup_admin()
+        env.write_bytes(b"ADMIN_TOKEN=''\n")
+        for data in ('{"disable_admin_token":true}', '{"admin_token":"a","admin_token":"b"}', '[]'):
+            saved.write_text(data)
+            self.assertRaises(RuntimeError, vw.admin_token)
+        saved.write_text("{}")
+        env.write_bytes(b"DISABLE_ADMIN_TOKEN=true\n")
+        self.assertRaises(RuntimeError, vw.admin_token)
+        self.service.assert_not_called()
+
+    def test_panel_probe(self):
+        self.run.side_effect = [b"The admin panel is disabled, please configure the token",
+                                b'<input type="password" name="token">', b"unexpected"]
+        self.assertFalse(vw.panel_enabled())
+        self.assertTrue(vw.panel_enabled())
+        self.assertRaises(RuntimeError, vw.panel_enabled)
+        for call in self.run.call_args_list:
+            self.assertEqual(call.args[-1], "https://127.0.0.1:8000/admin")
+
+    def test_panel_mismatch_restores_settings(self):
+        env, saved = self.setup_admin()
+        env.write_bytes(b"ADMIN_TOKEN=''\n")
+        saved.write_text('{"admin_token":"private"}')
+        self.assertRaisesRegex(RuntimeError, "Unexpected admin panel state", vw.admin_token, True)
+        self.assertEqual(saved.read_text(), '{"admin_token":"private"}')
+        self.assertEqual(env.read_bytes(), b"ADMIN_TOKEN=''\n")
+
+    def test_concurrent_edit(self):
+        env, saved = self.setup_admin()
+        saved.write_text("{}")
+        def change(*args):
+            saved.write_text('{"new":true}')
+            return True
+        vw.confirm.side_effect = change
+        with patch.object(vw, "new_token", return_value=self.HASH):
+            self.assertRaisesRegex(RuntimeError, "Settings changed", vw.admin_token)
+        self.service.assert_not_called()
+        self.assertEqual(saved.read_text(), '{"new":true}')
+
+    def test_admin_atomic_write(self):
+        env = self.app / ".env"
+        with patch.object(os, "fchown", create=True), patch.object(os, "fchmod", create=True):
+            vw.replace_env(env, b"example")
+        self.assertEqual(env.read_bytes(), b"example")
+        self.assertRaises(RuntimeError, vw.admin_file, self.app / "data")
 
     def test_pins(self):
         lock = (ROOT / "policy/artifacts.lock").read_text()

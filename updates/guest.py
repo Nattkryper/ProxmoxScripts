@@ -300,12 +300,13 @@ def layout():
     config = (APP / ".env").read_text().splitlines()
     require(all(re.fullmatch(r"(ADMIN_TOKEN|SIGNUPS_ALLOWED|DISABLE_ICON_DOWNLOAD|PUSH_ENABLED|"
                              r"ROCKET_ADDRESS|ROCKET_TLS|DATABASE_MAX_CONNS|WEB_VAULT_ENABLED)=.*", line)
+                or (line.startswith(PAUSED_TOKEN.decode()) and TOKEN_HASH.fullmatch(line.encode()[len(PAUSED_TOKEN):]))
                 or line in ("DATA_FOLDER=/opt/vaultwarden/data", "WEB_VAULT_FOLDER=/opt/vaultwarden/web-vault")
                 for line in config) and (APP / DB).is_file(), "Expected stock SQLite layout")
     saved = APP / "data/config.json"
     if saved.exists():
         require(saved.resolve() == saved and saved.is_file(), "Custom config link")
-        settings = json.loads(saved.read_bytes())
+        settings = json.loads(admin_file(saved))
         require(not any(settings.get(k) for k in ("database_url", "data_folder", "attachments_folder",
                                                     "sends_folder", "rsa_key_filename", "web_vault_folder")),
                 "Custom storage settings require review")
@@ -637,6 +638,7 @@ def advanced(app, report, preview):
         actions.append(("git", "Install missing Git"))
     if app == "vaultwarden":
         actions.append(("token", "Set or change admin token"))
+        actions.append(("panel", "Enable or disable admin panel"))
     actions.append(("restart", "Restart " + NAMES[app]))
     heading = "Preview only  |  Changes disabled" if preview else "Maintenance and diagnostics"
     while True:
@@ -645,11 +647,12 @@ def advanced(app, report, preview):
             details("Check details", report)
         elif choice == "health":
             details(NAMES[app], service_status(app))
-        elif preview and choice in ("git", "token", "restart"):
+        elif preview and choice in ("git", "token", "panel", "restart"):
             explanation = {
                 "token": "The admin token allows access to Vaultwarden's /admin page for invitations and settings. "
                          "The full menu asks for a new token twice and restarts Vaultwarden after saving. "
                          "No token is requested or changed in preview.",
+                "panel": "The full menu checks /admin, then asks before disabling or enabling it. No change in preview.",
                 "git": "The full menu offers to review the package plan before installing Git. No packages installed.",
                 "restart": "The full menu asks before restarting the service. No restart performed.",
             }
@@ -699,11 +702,12 @@ def perform(app, choice, opts, candidate):
         healthy()
     if choice == "git":
         return ensure_source_git(False)
-    if choice == "token":
+    if choice in ("token", "panel"):
+        require(app == "vaultwarden", "Vaultwarden only")
         if not ALPINE:
             layout()
-            healthy()
-        return admin_token()
+        healthy()
+        return admin_token(toggle=True) if choice == "panel" else admin_token()
     if choice == "restart":
         if not confirm("Restart " + NAMES[app] + "?"):
             return
@@ -739,58 +743,189 @@ def perform(app, choice, opts, candidate):
     require(state == "Healthy", "Post-update health check failed")
 
 
+PAUSED_TOKEN = b"# PXS_PAUSED_ADMIN_TOKEN="
+TOKEN_HASH = re.compile(rb"\$argon2id\$v=19\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+")
+
+
+def admin_paths():
+    if ALPINE:
+        return Path("/etc/conf.d/vaultwarden"), Path("/var/lib/vaultwarden/config.json")
+    return APP / ".env", APP / "data/config.json"
+
+
+def admin_file(path, environment=False):
+    require(path.resolve() == path, "Unsafe Vaultwarden settings path")
+    if not environment and not path.exists():
+        return None
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 4 << 20
+            and (not environment or (info.st_uid == 0 and not info.st_mode & 0o022)),
+            "Unsafe Vaultwarden settings file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as source:
+        require(os.path.samestat(info, os.fstat(source.fileno())), "Settings file changed. Retry.")
+        raw = source.read((4 << 20) + 1)
+        require(len(raw) <= 4 << 20, "Vaultwarden settings file too large")
+        return raw
+
+
+def admin_settings(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), "Duplicate keys in saved settings")
+        return obj
+    settings = json.loads(raw, object_pairs_hook=unique) if raw is not None else {}
+    require(isinstance(settings, dict) and settings.get("disable_admin_token") in (None, False),
+            "Unsupported admin authentication override. Review Vaultwarden configuration.")
+    value = settings.get("admin_token")
+    require(value is None or isinstance(value, str), "Unexpected saved admin token format")
+    return settings
+
+
 def replace_env(path, data):
-    info = path.stat()
-    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
-        new = Path(tmp) / ".env"
-        new.write_bytes(data)
-        os.chown(new, info.st_uid, info.st_gid)
-        new.chmod(stat.S_IMODE(info.st_mode))
-        new.replace(path)
+    info = path.lstat()
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fchown(fd, info.st_uid, info.st_gid)
+            os.fchmod(fd, stat.S_IMODE(info.st_mode))
+            os.fsync(fd)
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
-def admin_token():
+def hash_token(token):
+    digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
+                 "-e", data=token).strip()
+    require(TOKEN_HASH.fullmatch(digest), "Invalid token hash")
+    return digest
+
+
+def new_token():
     import getpass
     import warnings
-    require(not (Path("/var/lib/vaultwarden/config.json") if ALPINE else APP / "data/config.json").exists(),
-            "Saved settings take precedence. Change your token in the admin panel.")
-    path = Path("/etc/conf.d/vaultwarden") if ALPINE else APP / ".env"
-    require(path.resolve() == path and path.stat().st_uid == 0, "Unsafe token configuration")
-    prefix = b"export " if ALPINE else b""
-    original = path.read_bytes()
-    require(len(re.findall(rb"(?m)^" + prefix + rb"ADMIN_TOKEN=", original)) == 1, "Expected one ADMIN_TOKEN entry")
-    prompt = "Saving restarts Vaultwarden. Leave blank to cancel."
+    prompt = "Enter a new token twice. Leave blank to cancel."
     if not screen:
         print(prompt)
+
     def password(label):
         if screen:
             return screen.dialog("Vaultwarden", "--passwordbox", prompt + "\n\n" + label, "12", "60")
         return getpass.getpass(label)
+
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         token = password("  New admin token (at least 24 characters) > ")
         if not token:
+            return None
+        require(len(token) >= 24 and token == token.strip(), "Use at least 24 characters without outer spaces")
+        require(token == password("  Repeat admin token > "), "Tokens did not match")
+    return hash_token(token.encode())
+
+
+def panel_enabled():
+    # A disabled Vaultwarden still serves a public explanatory page at /admin.
+    page = run("curl", "-qksS", "--noproxy", "*", "--max-time", "5", "--max-filesize", "1048576",
+               "https://127.0.0.1:8000/admin")
+    if page.strip().startswith(b"The admin panel is disabled,"):
+        return False
+    require(b'name="token"' in page and b'type="password"' in page,
+            "Cannot verify the local /admin login page. Check the domain path and authentication settings.")
+    return True
+
+
+def save_admin(paths, before, after, enabled):
+    def snapshot():
+        return admin_file(paths[0], True), admin_file(paths[1])
+
+    require(snapshot() == before, "Settings changed. Retry.")
+    step("Stopping Vaultwarden to save settings", 55)
+    service("stop")
+    written = []
+    try:
+        require(snapshot() == before, "Settings changed. Retry.")
+        for index, path in enumerate(paths):
+            if before[index] != after[index]:
+                replace_env(path, after[index])
+                written.append(index)
+        step("Checking Vaultwarden and the admin panel", 85)
+        service("start")
+        healthy(45)
+        require(panel_enabled() == enabled, "Unexpected admin panel state")
+    except BaseException:
+        if written:
+            service("stop")
+            current = snapshot()
+            require(all(current[i] == after[i] for i in written),
+                    "Concurrent settings change. Service stopped. Review both files before restarting.")
+            for i in reversed(written):
+                replace_env(paths[i], before[i])
+        service("start")
+        healthy(45)
+        note("Original settings retained. Check /admin before continuing.")
+        raise
+
+
+def admin_token(toggle=False):
+    paths = admin_paths()
+    env, raw = admin_file(paths[0], True), admin_file(paths[1])
+    settings = admin_settings(raw)
+    prefix = b"export " if ALPINE else b""
+    if ALPINE:
+        folders = re.findall(rb"(?m)^\s*(?:export\s+)?DATA_FOLDER\s*=(.*)$", env)
+        require(not folders or folders == [b"/var/lib/vaultwarden"], "Custom Vaultwarden data directory")
+    lines = env.splitlines(keepends=True)
+    entries = [line for line in lines if re.match(rb"^\s*(?:export\s+)?ADMIN_TOKEN\s*=", line)
+               or line.startswith(PAUSED_TOKEN)]
+    require(len(entries) <= 1 and not re.search(
+        rb"(?m)^\s*(?:export\s+)?(?:DISABLE_ADMIN_TOKEN|ADMIN_TOKEN_FILE|CONFIG_FILE)\s*=", env),
+        "Unsupported or duplicate Vaultwarden token settings")
+    entry = entries[0].rstrip(b"\r\n") if entries else b""
+    parked = entry.startswith(PAUSED_TOKEN)
+    require(not entry or parked or entry.startswith(prefix + b"ADMIN_TOKEN="),
+            "Unrecognized admin token entry")
+    value = entry.partition(b"=")[2].strip()
+    if value.startswith((b"'", b'"')):
+        require(len(value) >= 2 and value.endswith(value[:1]), "Unsupported token quoting")
+        value = value[1:-1]
+    override = settings.pop("admin_token", None)
+    active = override.encode().strip() if override is not None else (b"" if parked else value.strip())
+    enabled = True
+    if toggle:
+        require(panel_enabled() == bool(active), "Running panel differs from saved settings. Review configuration.")
+        enabled = not active
+    if not enabled:
+        require(not active.startswith(b"$argon2") or TOKEN_HASH.fullmatch(active),
+                "Unsupported hash format. Set a new admin token before disabling.")
+        digest = active if TOKEN_HASH.fullmatch(active) else hash_token(active)
+        action = "Disable /admin and keep a protected token hash for reactivation?"
+    elif toggle and parked and TOKEN_HASH.fullmatch(value):
+        digest = value
+        action = "Enable /admin with the previous token?"
+    else:
+        digest = new_token()
+        if not digest:
             note("Cancelled.")
             return
-        require(len(token) >= 24, "Token too short")
-        require(token == password("  Repeat admin token > "), "Tokens did not match")
-    digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
-                 "-e", data=token.encode()).strip()
-    del token
-    require(digest.startswith(b"$argon2id$") and b"\n" not in digest, "Invalid token hash")
-    changed = re.sub(rb"(?m)^" + prefix + rb"ADMIN_TOKEN=.*$", lambda _: prefix + b"ADMIN_TOKEN='" + digest + b"'", original)
-    require(path.read_bytes() == original, "Settings changed. Retry.")
-    step("Saving the token hash and restarting Vaultwarden", 60)
-    replace_env(path, changed)
-    try:
-        service("restart")
-        healthy(45)
-    except BaseException:
-        replace_env(path, original)
-        service("restart")
-        healthy(45)
-        raise
-    done("Admin token saved. Vaultwarden is healthy.")
+        action = "Save the new token and enable /admin?"
+    if override is not None:
+        note("The saved admin token override will be removed. Other saved settings will be kept.")
+    note("Vaultwarden will restart. Existing admin sessions can remain valid until they expire.")
+    if not confirm(action):
+        return
+    line = (prefix + b"ADMIN_TOKEN='" + digest + b"'" if enabled else PAUSED_TOKEN + digest)
+    if entries:
+        lines[lines.index(entries[0])] = line + b"\n"
+        changed = b"".join(lines)
+    else:
+        changed = env.rstrip(b"\n") + b"\n" + line + b"\n"
+    updated = raw if override is None else (json.dumps(settings, indent=2, allow_nan=False) + "\n").encode()
+    save_admin(paths, (env, raw), (changed, updated), enabled)
+    done("Vaultwarden is healthy. Admin login enabled." if enabled else
+         "Vaultwarden is healthy. Admin panel disabled.")
 
 
 def install_menu(folder):

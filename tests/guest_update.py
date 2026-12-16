@@ -165,13 +165,14 @@ class BlueScreen(unittest.TestCase):
                     self.assertEqual(*menus)
                     self.assertIn("Restart " + g.NAMES[app], menus[0])
                     self.assertEqual("Set or change admin token" in menus[0], app == "vaultwarden")
+                    self.assertEqual("Enable or disable admin panel" in menus[0], app == "vaultwarden")
                     self.assertEqual("Install missing Git" in menus[0], not alpine and app in (g.Z2M, g.NPM))
 
     def test_preview_explains_actions_without_executing(self):
         with patch.object(shutil, "which", return_value=None), patch.object(g, "ALPINE", False), \
                 patch.object(g, "perform") as perform, patch.object(g, "admin_token") as token, \
                 patch.object(g, "scan", return_value=(None, None, "Check failed")):
-            for app, action in (("vaultwarden", "token"), (g.NPM, "git"), ("mqtt", "restart")):
+            for app, action in (("vaultwarden", "token"), ("vaultwarden", "panel"), (g.NPM, "git"), ("mqtt", "restart")):
                 with patch.object(g, "select", side_effect=["advanced", action, "exit", "exit"]), \
                         patch.object(g, "details") as details:
                     g.dashboard(app, Namespace(preview_menu=True))
@@ -221,7 +222,8 @@ class BlueScreen(unittest.TestCase):
 
     def test_token_not_in_arguments_or_results(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(g, "APP", Path(folder)), \
-                patch.object(g, "ALPINE", False), patch.object(g, "replace_env") as replace:
+                patch.object(g, "ALPINE", False), patch.object(g, "replace_env") as replace, \
+                patch.object(g, "admin_file", side_effect=[b"ADMIN_TOKEN=''\n", None]):
             (Path(folder) / ".env").write_text("ADMIN_TOKEN=''\n")
             self.run.side_effect = [subprocess.CompletedProcess([], 0, stderr="a" * 28),
                                     subprocess.CompletedProcess([], 1, stderr="")]
