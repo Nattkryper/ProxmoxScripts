@@ -10,7 +10,17 @@ Keep the signed manifest path and hash field, signer, SSH namespace, Python entr
 
 Run `python tests/guest_launcher.py` for offline checks. The owner reported the permanent launcher trial worked with v0.4.0. Guest installation and promotion across real releases still need isolated testing.
 
-## Shared update menu
+## v0.8.0 menu trial
+
+This branch contains an unsigned candidate. Production launchers still follow the latest signed release. In a supported LXC or Docker VM, run the checksum-pinned file directly as root with `/usr/bin/python3 -I "$f" --preview-menu`. This flag belongs to the trial file. It leaves existing launchers alone and blocks upgrades, restarts, dependency installation and configuration changes. The preview can refresh APT or APK caches, run configured index hooks, check local services and download release metadata or artifacts. Those requests use the same sources as ordinary checks. No telemetry or remote log collection was added.
+
+The menu checks service health, the application and system packages before showing available actions. Choose **Advanced options** for version details, source links when available, another check and diagnostics. Systemd event history shows timestamps and priorities only to avoid exposing log contents. If a check fails, inspect the details before retrying. The package count reflects the APT upgrade simulation or the APK upgradable list. Counts can include application packages. APT packages held back by upgrade may still need review. The application version for a package group can reflect a changing component.
+
+For a full test on an isolated disposable clone with an independent backup, run the same verified candidate without the preview flag. **Update everything** appears when application and system updates are both available. Each stage keeps its confirmations. The application goes first. A cancellation or failure stops the sequence. A later package failure leaves a successful app update in place. System upgrades alone no longer force an unrelated service restart. Package scripts may still restart services. When both paths could update the same packaged app, the separate system option is hidden. The full Advanced menu also offers restart, Vaultwarden token management and missing Git installation where applicable. HAOS remains a host-only command with separate OS, Core and backup actions because an OS update may reboot the VM.
+
+Check the blue menu on a terminal of at least 64 columns and 18 rows. Test Exit, Advanced, Back, Check again and a disabled action in preview. Verify that `update --verify` still reports the signed production version afterward. Automated tests and public metadata checks are separate from real guest upgrades and rollback tests.
+
+## Published v0.7.1 menu
 
 Use a backed-up isolated clone and choose option 2 first. A check performs network lookups, verifies signatures and can download a candidate. A check never requests deployment. A failed catalog signature, malformed response or unavailable service stops the operation. Local `--approved` never enables alternate discovery.
 

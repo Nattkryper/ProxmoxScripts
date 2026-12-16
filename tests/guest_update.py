@@ -82,7 +82,7 @@ class BlueScreen(unittest.TestCase):
     def test_menu_and_cancel_all(self):
         for app in g.NAMES:
             self.run.return_value = subprocess.CompletedProcess([], 1, stderr="")
-            self.assertEqual(g.menu(app), "0")
+            self.assertEqual(g.menu(app, "Healthy", [("advanced", "Advanced options")]), "exit")
             args = self.run.call_args.args[0]
             self.assertIn(g.BRAND, args)
             self.assertIn("--menu", args)
@@ -90,11 +90,12 @@ class BlueScreen(unittest.TestCase):
             self.assertIn("root=white,blue", self.run.call_args.kwargs["env"]["NEWT_COLORS"])
         self.gauge.assert_not_called()
         self.run.return_value = subprocess.CompletedProcess([], 0, stderr="77")
-        self.assertRaises(RuntimeError, g.menu, "mqtt")
+        self.assertRaises(RuntimeError, g.menu, "mqtt", "Healthy", [("advanced", "Advanced options")])
 
     def test_gauge_and_result(self):
         self.run.return_value = subprocess.CompletedProcess([], 0, stderr="2")
-        self.assertEqual(g.menu("adguard"), "2")
+        self.assertEqual(g.menu("adguard", "Ready", [("app", "Update"), ("advanced", "Advanced")]), "advanced")
+        g.step("Checking the service", 5)
         g.step("Checking the signed catalog", 25)
         g.step("Verifying the archive", 45)
         g.done("Verified")
@@ -103,9 +104,26 @@ class BlueScreen(unittest.TestCase):
         self.assertFalse(self.ui.timer.is_alive())
         calls = self.gauge.return_value.stdin.write.call_args_list
         self.assertIn("XXX\n5\n", calls[0].args[0])
-        self.assertIn("XXX\n100\nFinished\n\nElapsed", calls[-1].args[0])
+        self.assertIn("XXX\n100\nPrevious  Verifying the archive\nFinished\n\nElapsed", calls[-1].args[0])
         self.assertIn("--msgbox", self.run.call_args.args[0])
         self.assertIn("Verified", self.run.call_args.args[0])
+
+    def test_preview_scan_then_back_and_exit(self):
+        self.run.side_effect = [subprocess.CompletedProcess([], code, stderr=value)
+                                for code, value in [(0, "1"), (0, "1"), (0, ""), (1, ""), (1, "")]]
+        opts = Namespace(check=False, approved=None, preview_menu=True)
+        with patch.object(g, "health"), patch.object(g, "system_count", return_value=0), \
+                patch.object(g, "migration", return_value=("1.0.2", "1.0.2", False)) as check, \
+                patch.object(g, "perform") as apply:
+            g.dashboard("adguard", opts)
+            self.assertTrue(check.call_args.args[1].check)
+            self.assertEqual(self.ui.notes, [])
+            apply.assert_not_called()
+        first = self.run.call_args_list[0].args[0]
+        self.assertIn("Advanced options", first)
+        self.assertIn("Preview only", " ".join(first))
+        self.assertNotIn("Update everything", first)
+        self.assertNotIn("Restart AdGuard Home", self.run.call_args_list[1].args[0])
 
     def test_package_cancel_before_install(self):
         with patch.object(g, "ALPINE", False):
@@ -160,14 +178,111 @@ class Nine(unittest.TestCase):
         self.download = self.mock("download")
         stack.enter_context(patch.object(g, "ALPINE", False))
 
+    def test_startup_status_and_dynamic_actions(self):
+        local = ("1.0.0", "1.0.1", True)
+        for name in g.NAMES.keys() - {"haos"}:
+            summary, actions = g.dashboard_options(name, local, 3, "Healthy")
+            self.assertIn("1.0.0", summary)
+            self.assertIn("1.0.1", summary)
+            self.assertEqual(actions[0][0], "all")
+            self.assertEqual("system" in dict(actions), name not in g.APT)
+            for candidate, count, health in ((None, 1, "Healthy"), (local, 1, "Check failed"),
+                                              (("1", "1", False), 0, "Healthy")):
+                _, choices = g.dashboard_options(name, candidate, count, health)
+                self.assertEqual(choices, [("advanced", "Advanced options")])
+        self.assertEqual(g.dashboard_options("adguard", local, None, "Healthy")[1][0][0], "app")
+
+    def test_preview_blocks_changes(self):
+        self.opts.preview_menu = True
+        self.opts.check = False
+        self.mock("detect").return_value = "adguard"
+        scan = self.mock("scan")
+        scan.return_value = (("1", "2", True), 1, "Healthy")
+        self.mock("menu").side_effect = ["app", "system", "all", "advanced", "exit"]
+        self.mock("advanced").return_value = "retry"
+        perform = self.mock("perform")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+            g.dispatch(self.opts)
+        self.assertEqual(scan.call_count, 2)
+        perform.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_failed_application_blocks_upgrade(self):
+        self.mock("health")
+        self.mock("migration").side_effect = RuntimeError("bad catalog")
+        packages = self.mock("system_count")
+        self.assertEqual(g.scan(g.NPM), (None, None, "Healthy"))
+        packages.assert_not_called()
+
+    def test_update_everything_stops_on_cancel_or_failure(self):
+        apply = self.mock("application")
+        packages = self.mock("package_update")
+        apply.side_effect = [None, RuntimeError("failed"), True]
+        candidate = ("1", "2", True)
+        self.opts.check = False
+        g.perform("adguard", "all", self.opts, candidate)
+        self.assertRaises(RuntimeError, g.perform, "adguard", "all", self.opts, candidate)
+        packages.assert_not_called()
+        self.mock("health")
+        g.perform("adguard", "all", self.opts, candidate)
+        packages.assert_called_once_with("adguard", system=True)
+
+    def test_haos_dynamic_menu_and_cancel(self):
+        mac = "02:03:04:05:06:07"
+        responses = []
+        for latest in ("18.4", "18.5"):
+            data = {"exited": 1, "exitcode": 0, "out-data": "version: 18.4\nversion_latest: " + latest}
+            responses.extend([f"net0: virtio={mac},bridge=vmbr0".encode(), json.dumps(data)])
+        self.run.side_effect = responses
+        menu = self.mock("menu")
+        menu.return_value = "exit"
+        g.haos("123", mac, False)
+        self.assertEqual([k for k, _ in menu.call_args.args[-1]], ["core", "backups", "retry"])
+        self.assertEqual(self.run.call_count, 4)
+
+    def test_dashboard_apt_preview_no_deploy(self):
+        self.mock("apt_source").return_value = "https://example.org"
+        self.mock("health")
+        self.run.side_effect = [b"", b"install ok installed", b"  Candidate: 1.2", b"1.2",
+                                b"install ok installed", b"  Candidate: 1.2", b"1.2",
+                                b"2 upgraded, 0 newly installed"]
+        self.assertEqual(g.scan("mqtt"), (("1.2", "1.2", False), 2, "Healthy"))
+        self.assertEqual(self.run.call_args.args[-1], "--simulate")
+
+    def test_apt_system_guard(self):
+        self.mock("confirm").return_value = True
+        self.mock("apt_source").return_value = "https://example.org"
+        self.run.return_value = b"Inst jellyfin-server [1] (2 repo)\n"
+        self.assertRaisesRegex(RuntimeError, "packages changed", g.package_update, "jellyfin", system=True)
+        self.assertIn("--simulate", self.run.call_args.args)
+
+    def test_package_count_and_failed_scan(self):
+        self.run.return_value = b"12 upgraded, 0 newly installed, 0 to remove"
+        self.assertEqual(g.system_count("mqtt", True), 12)
+        self.run.return_value = b"unexpected result"
+        self.assertRaises(RuntimeError, g.system_count, "mqtt", True)
+        self.mock("health")
+        self.mock("migration").return_value = ("1", "1", False)
+        self.assertEqual(g.scan("adguard"), (("1", "1", False), None, "Healthy"))
+
+    def test_apk_dashboard(self):
+        self.run.side_effect = [b"", b"", b"", b"", b"zigbee2mqtt-2.1.0-r0 x86_64 [upgradable]", b"zigbee2mqtt-2.0.0-r0"]
+        with patch.object(g, "ALPINE", True):
+            self.assertEqual(g.package_update(g.Z2M, check=True, dashboard=True), ("2.0.0-r0", "2.1.0-r0", True))
+
+    def test_system_only_skips_unrelated_restart(self):
+        self.mock("confirm").return_value = True
+        unit = self.mock("unit")
+        health = self.mock("health")
+        g.package_update("adguard", system=True)
+        unit.assert_not_called()
+        health.assert_called_once()
+
     def test_routing(self):
         names = {line.split()[0] for line in (ROOT / "policy/applications.tsv").read_text().splitlines()
                  if line.split()[1] in ("vm", "ct")}
         self.assertEqual(names, set(g.NAMES))
         detect = self.mock("detect")
-        menu = self.mock("menu")
-        self.opts.check = False
-        menu.return_value = "2"
         version = self.mock("execute")
         packages = self.mock("package_update")
         signed = self.mock("migration")
@@ -175,15 +290,13 @@ class Nine(unittest.TestCase):
         for name in names - {"haos"}:
             detect.return_value = name
             g.dispatch(self.opts)
-            menu.assert_called_with(name)
             self.assertTrue(self.opts.check)
-            self.opts.check = False
         self.assertEqual(version.call_count, 1)
         self.assertEqual(packages.call_count, 3)
         self.assertEqual(signed.call_count, 4)
         self.opts.haos = ("123", "02:03:04:05:06:07")
         g.dispatch(self.opts)
-        haos.assert_called_once_with(*self.opts.haos, False)
+        haos.assert_called_once_with(*self.opts.haos, True)
         with patch.object(g, "ALPINE", True):
             for name in g.APK:
                 self.opts.haos = None

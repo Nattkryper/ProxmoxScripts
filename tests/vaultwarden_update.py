@@ -73,19 +73,19 @@ class Lab(unittest.TestCase):
     def test_menu_routes(self):
         from argparse import Namespace
         self.patch("detect").return_value = "vaultwarden"
+        self.patch("scan").return_value = (("1.37.5", "1.37.6", True), 1, "Healthy")
         execute = self.patch("execute")
         self.patch("layout")
-        packages = self.patch("packages")
+        packages = self.patch("package_update")
+        self.patch("service_status").return_value = "Healthy"
         token = self.patch("admin_token")
         with patch.object(sys.stdin, "isatty", return_value=True), patch.object(
                 sys.stdout, "isatty", return_value=True), patch("builtins.input",
-                side_effect=["bad", "", "2", "3", "4", "q", "0"]):
-            for selection in ("1", "2", "3", "4", "q", "0"):
-                opts = Namespace(install=False, check=False, approved=None, haos=None)
-                vw.dispatch(opts)
-                self.assertEqual(opts.check, selection == "2")
+                side_effect=["bad", "1", "2", "3", "4", "5", "q", "0"]):
+            for _ in range(6):
+                vw.dispatch(Namespace(install=False, check=False, approved=None, haos=None))
         self.assertEqual(execute.call_count, 2)
-        packages.assert_called_once()
+        self.assertEqual(packages.call_count, 2)
         token.assert_called_once()
 
     def test_install_requires_success(self):
@@ -119,15 +119,17 @@ class Lab(unittest.TestCase):
         self.assertIn("sha256sum -c -", (self.work / "Update").read_text())
 
     def test_packages(self):
+        self.patch("health")
         with patch("builtins.input", return_value=""):
-            vw.packages()
+            vw.package_update("vaultwarden", system=True)
         self.run.assert_not_called()
         with patch("builtins.input", return_value="y"):
-            vw.packages()
+            vw.package_update("vaultwarden", system=True)
         self.assertEqual([c.args for c in self.run.call_args_list],
-                         [("apt-get", "--error-on=any", "update"), ("apt-get", "upgrade", "-y")])
-        self.service.assert_called_once_with("restart")
-        self.health.assert_called_once_with(45)
+                         [("apt-get", "--error-on=any", "update"),
+                          ("apt-get", "--no-remove", "upgrade", "--simulate"),
+                          ("apt-get", "--no-remove", "upgrade")])
+        self.service.assert_not_called()
 
     def test_token_restore(self):
         path = self.app / ".env"

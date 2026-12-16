@@ -395,6 +395,7 @@ class Screen:
     """One terminal owner at a time. Only fixed labels and local summaries go to the gauge."""
     def __init__(self):
         self.gauge = None
+        self.previous = ""
         self.title = "Update"
         self.percent = 0
         self.stop = threading.Event()
@@ -430,7 +431,8 @@ class Screen:
         with self.writer:
             minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
             try:
-                self.gauge.stdin.write(f"XXX\n{self.percent}\n{self.label}\n\n"
+                history = f"Previous  {self.previous[:44]}\n" if self.previous else ""
+                self.gauge.stdin.write(f"XXX\n{self.percent}\n{history}{self.label}\n\n"
                                        f"Elapsed {minutes:02d}:{seconds:02d}\nXXX\n")
                 self.gauge.stdin.flush()
             except BrokenPipeError:
@@ -444,6 +446,7 @@ class Screen:
     def progress(self, percent, label):
         # Never treat subprocess output as whiptail's XXX control protocol.
         with self.writer:
+            self.previous = getattr(self, "label", "") if self.percent else ""
             self.percent = max(self.percent, percent)
             self.label = " ".join(label.split())[:98]
         if self.gauge is None:
@@ -498,57 +501,259 @@ def done(label):
         print("  " + paint("1;32", "✔") + "  " + label, flush=True)
 
 
-def menu(app="vaultwarden"):
-    require(sys.stdin.isatty() and sys.stdout.isatty(), "Open an interactive console or use --check")
-    title = NAMES[app]
-    labels = ("Update " + title + (" and Web Vault" if app == "vaultwarden" else ""),
-              "Check for updates only",
-              "Update system packages and restart service",
-              "Set admin token for invitations" if app == "vaultwarden" else "Check local service health")
-    if app == "haos":
-        labels = ("Update Home Assistant OS", "Check OS and Core versions",
-                  "Update Home Assistant Core", "Create a Home Assistant backup")
+def select(title, summary, actions, back="Exit"):
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "Use an interactive console or --check")
+    choices = {str(i): key for i, (key, _) in enumerate(actions, 1)}
     if screen:
-        screen.title = title + "  |  Update"
-        entries = [item for n, label in enumerate(labels, 1) for item in (str(n), label)]
-        result = screen.dialog(screen.title, "--ok-button", "Select", "--cancel-button", "Exit",
-                               "--menu", "Choose a maintenance action.", "14", "60", "4", *entries)
-        if result is None:
-            return "0"
-        require(result in ("1", "2", "3", "4"), "Invalid menu response")
-        step("Checking the local installation...", 5)
-        return result
-    print(paint("1;36", "\n  ╭" + "─" * 54 + "╮\n  │  " +
-                f"{BRAND:<52}│\n  ╰" + "─" * 54 + "╯"))
-    print(paint("1;34", f"\n  📋  {title} Update Options\n"))
-    for number, label in enumerate(labels, 1):
-        print("    " + paint("1;36", f"{number})") + " " + label)
-    print("    " + paint("1;36", "0)") + " Exit\n")
+        entries = [v for i, (_, label) in enumerate(actions, 1) for v in (str(i), label)]
+        answer = screen.dialog(title, "--ok-button", "Select", "--cancel-button", back,
+                               "--menu", summary, *screen.link_size(21), str(min(len(actions), 5)), *entries)
+        if answer is None:
+            return "exit"
+        require(answer in choices, "Invalid menu response")
+        return choices[answer]
+    print(paint("1;36", "\n" + BRAND + "  |  " + title))
+    print(summary)
+    for i, (_, label) in enumerate(actions, 1):
+        print(f"  {i}  {label}")
     while True:
-        choice = input("  Select [1] or q to quit > ").strip().lower() or "1"
-        if choice in ("0", "q"):
-            return "0"
-        if choice in ("1", "2", "3", "4"):
-            return choice
-        print("  Choose 1–4 or 0 to exit.")
+        reply = input(f"  0  {back}\n  Select > ").strip().lower()
+        if reply in ("", "0", "q"):
+            return "exit"
+        if reply in choices:
+            return choices[reply]
+        print("Choose a listed number.")
 
 
-def packages():
-    if not confirm("Upgrade Debian packages and restart Vaultwarden? No automatic rollback."):
-        return
-    step("Refreshing Debian package indexes", 20)
-    run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+def details(title, message):
     if screen:
-        step("Reviewing the package plan", 35)
-        run("apt-get", "upgrade", "--simulate", stream=True)
-        if not confirm("Proceed with the displayed Debian upgrades?"):
+        screen.dialog(title, "--scrolltext", "--msgbox", message, *screen.link_size(22))
+    else:
+        print(title + "\n" + message)
+
+
+def short(value, width=20):
+    value = "".join(c for c in str(value) if c.isprintable())
+    return value if len(value) <= width else value[:width-3] + "..."
+
+
+def service_status(app):
+    try:
+        health(app)
+        return "Healthy"
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        return "Check failed"
+
+
+def status_color(status):
+    if "failed" in status or "Unknown" in status:
+        return "red"
+    if "available" in status or "missing" in status:
+        return "yellow"
+    return "green"
+
+
+def menu(app, summary, actions):
+    if screen:
+        screen.title = NAMES[app] + "  |  Update Manager"
+        # Whiptail applies one palette to the whole menu. Keep the blue desktop.
+        screen.env["NEWT_COLORS"] = ("root=white,blue\nroottext=white,blue\ntitle=" +
+                                     status_color(summary) + ",blue")
+    else:
+        summary = paint({"red": "1;31", "yellow": "1;33", "green": "1;32"}[status_color(summary)], summary)
+    try:
+        return select(NAMES[app] + "  |  Update Manager", summary, actions)
+    finally:
+        if screen:
+            screen.env["NEWT_COLORS"] = "root=white,blue\nroottext=white,blue"
+
+
+def application(app, opts):
+    if app in APT or (ALPINE and app in APK):
+        if getattr(opts, "dashboard", False):
+            return package_update(app, check=True, dashboard=True)
+        return package_update(app, opts.check)
+    if app == "vaultwarden":
+        return execute(opts, Path("/opt"))
+    return migration(app, opts)
+
+
+def system_count(app, refreshed):
+    if not refreshed:
+        if ALPINE:
+            run("apk", "update", limit=900)
+        else:
+            if app in APT:
+                apt_source(app)
+            run("apt-get", "--error-on=any", "update", limit=900)
+    if ALPINE:
+        return len(run("apk", "list", "--upgradable").splitlines())
+    plan = run("apt-get", "--no-remove", "upgrade", "--simulate")
+    count = re.search(rb"(?m)^(\d+) upgraded,", plan)
+    require(count, "Cannot read APT simulation")
+    return int(count[1])
+
+
+def scan(app):
+    check = argparse.Namespace(check=True, approved=None, dashboard=True)
+    packaged = app in APT or (ALPINE and app in APK)
+    step("Checking service health", 5)
+    state = service_status(app)
+    candidate = count = None
+    try:
+        step("Checking application versions", 12)
+        candidate = application(app, check)
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, IndexError,
+            subprocess.TimeoutExpired, tarfile.TarError) as exc:
+        note("Application check failed. " + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__))
+    # Never bypass a failed application or repository check with a system upgrade.
+    if candidate is not None:
+        try:
+            step("Checking available system packages", 82)
+            count = system_count(app, packaged)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            note("System check failed. " + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__))
+    return candidate, count, state
+
+
+def dashboard_options(app, candidate, count, state):
+    actions = []
+    packaged = app in APT or (ALPINE and app in APK)
+    if candidate is None:
+        versions, status = "Unknown", "Check failed"
+    else:
+        current, target, available = candidate
+        versions = short(current) + "  ->  " + short(target) if available else short(current, 38)
+        status = "Update available" if available else "Up to date"
+        if state == "Healthy":
+            if available and count:
+                actions.append(("all", "Update everything"))
+            if available:
+                actions.append(("app", "Update " + NAMES[app]))
+            if count and not (packaged and available):
+                actions.append(("system", "Update system packages"))
+    missing = app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"])
+    if missing:
+        status += " / Git missing"
+    packages = "Unknown" if count is None else (f"{count} available" if count else "Up to date")
+    if packaged and count:
+        packages += " (may include app)"
+    summary = (f"Version       {versions}\nApplication   {status}\n"
+               f"System        {packages}\nService       {state}")
+    return summary, actions + [("advanced", "Advanced options")]
+
+
+def advanced(app, report, preview):
+    actions = [("details", "Versions and check details"), ("retry", "Check again"),
+               ("health", "Check service health")]
+    if not ALPINE and app != CWA:
+        actions.append(("logs", "Recent service events"))
+    if not preview:
+        if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
+            actions.append(("git", "Install missing Git"))
+        if app == "vaultwarden":
+            actions.append(("token", "Change admin token"))
+        actions.append(("restart", "Restart " + NAMES[app]))
+    while True:
+        choice = select(NAMES[app] + "  |  Advanced", "Maintenance and diagnostics", actions, "Back")
+        if choice == "details":
+            details("Check details", report)
+        elif choice == "health":
+            details(NAMES[app], service_status(app))
+        elif choice == "logs":
+            # Never display app messages, credentials or client addresses.
+            raw = run("journalctl", "--no-pager", "-u", SERVICES.get(app, app), "-n", "25",
+                      "-o", "json", "--output-fields=PRIORITY")
+            lines = []
+            for entry in raw.splitlines():
+                event = json.loads(entry)
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(event["__REALTIME_TIMESTAMP"])/1e6))
+                level = int(event.get("PRIORITY", 6))
+                lines.append(f"{stamp}   priority {level}")
+            details("Recent events  |  Local time", "\n".join(lines) or "No events")
+        else:
+            return choice
+
+
+def dashboard(app, opts):
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "Use an interactive console or --check")
+    preview = getattr(opts, "preview_menu", False)
+    while True:
+        if screen:
+            screen.title = NAMES[app] + "  |  Checking for updates"
+            screen.notes.clear()
+            screen.percent = 0
+        candidate, count, state = scan(app)
+        summary, actions = dashboard_options(app, candidate, count, state)
+        report = summary
+        if screen:
+            report += "\n\n" + "\n".join(screen.notes)
+            screen.notes.clear()
+        if preview:
+            summary += "\nPreview only  |  Changes disabled"
+        while True:
+            choice = menu(app, summary, actions)
+            if choice == "advanced":
+                choice = advanced(app, report, preview)
+                if choice == "exit":
+                    continue
+            if choice == "exit":
+                return
+            if choice == "retry":
+                break
+            if preview:
+                details("Preview only", "No changes made. Use the full menu to apply updates.")
+                continue
+            return perform(app, choice, opts, candidate)
+
+
+def perform(app, choice, opts, candidate):
+    started = time.monotonic()
+    if screen:
+        screen.percent = 0
+    if choice in ("system", "all") and app == "vaultwarden" and not ALPINE:
+        layout()
+        healthy()
+    if choice == "git":
+        return ensure_source_git(False)
+    if choice == "token":
+        if not ALPINE:
+            layout()
+            healthy()
+        return admin_token()
+    if choice == "restart":
+        if not confirm("Restart " + NAMES[app] + "?"):
             return
-    step("Upgrading Debian packages", 55)
-    run("apt-get", "upgrade", "-y", stream=True, limit=3600)
-    step("Restarting Vaultwarden", 88)
-    service("restart")
-    healthy(45)
-    done("Debian packages updated. Vaultwarden is healthy.")
+        if app == CWA:
+            run("docker", "restart", CWA)
+        else:
+            unit(app, "restart")
+        health(app)
+        done("Restarted. Local health check passed.")
+        return
+    require(candidate is not None and choice in ("app", "all", "system"), "Invalid update action")
+    if choice in ("app", "all"):
+        step("Rechecking the application and source", 5)
+        if not application(app, opts):
+            if choice == "all":
+                note("System upgrade skipped because the application step did not complete.")
+            return
+        done("Application update completed. Service health checked.")
+    if choice in ("system", "all"):
+        if screen:
+            screen.percent = 0
+        if not package_update(app, system=True):
+            if choice == "all":
+                note("Application updated. System upgrade cancelled.")
+            return
+    elapsed = int(time.monotonic() - started)
+    state = service_status(app)
+    note(f"Service   {state}    Elapsed {elapsed//60:02d}:{elapsed%60:02d}")
+    if Path("/run/reboot-required").exists():
+        note("The operating system recommends a reboot.")
+    elif not ALPINE:
+        note("No reboot requested by the operating system.")
+    require(state == "Healthy", "Post-update health check failed")
 
 
 def replace_env(path, data):
@@ -767,21 +972,35 @@ def apt_source(app):
     return uri
 
 
-def package_update(app, check=False, system=False):
+def package_update(app, check=False, system=False, dashboard=False):
+    require(not dashboard or (check and not system), "Invalid package preview")
+    versions = []
     if system and not confirm("Upgrade system packages, including packaged applications?"):
         return
     step("Refreshing signed package indexes", 15)
     if ALPINE:
-        run("apk", "update", stream=True)
+        run("apk", "update", stream=not dashboard)
         names = () if system else APK[app]
         for name in names:
             run("apk", "info", "-e", name)
         command = ["apk", "upgrade", *names]
         step("Checking the package plan", 40)
-        run(*command, "--simulate", stream=True)
+        run(*command, "--simulate", stream=not dashboard)
+        if dashboard:
+            pending = run("apk", "list", "--upgradable").decode().splitlines()
+            first = names[0]
+            installed_rows = run("apk", "list", "--installed", first).decode().splitlines()
+            local, = [line.split()[0][len(first)+1:] for line in installed_rows
+                      if re.match(re.escape(first) + r"-[0-9]", line)]
+            changes = [line for line in pending if any(re.match(re.escape(n) + r"-[0-9]", line) for n in names)]
+            for line in changes:
+                note(short(line, 150))
+            target = next((line.split()[0][len(first)+1:] for line in changes
+                           if re.match(re.escape(first) + r"-[0-9]", line)), "companion package")
+            return local, target, bool(changes)
     else:
         uri = apt_source(app) if app in APT else None
-        run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+        run("apt-get", "--error-on=any", "update", stream=not dashboard, limit=900)
         command = ["apt-get", "--no-remove", "upgrade"]
         if uri and not system:
             command = ["apt-get", "--no-remove", "install", "--only-upgrade"]
@@ -794,6 +1013,7 @@ def package_update(app, check=False, system=False):
                         "Missing package candidate: " + name)
                 target = candidate[1]
                 current = run("dpkg-query", "-W", "-f=${Version}", name).decode()
+                versions.append((current, target))
                 note(f"  {name}   {current} → {target}")
                 if current != target:
                     run("dpkg", "--compare-versions", target, "gt", current)
@@ -805,9 +1025,17 @@ def package_update(app, check=False, system=False):
                     command.append(name + "=" + target)
             if len(command) == 4:
                 done("All application packages are current in the configured repository.")
-                return
+                return (*versions[0], False) if dashboard else None
         step("Checking the package plan", 40)
-        run(*command, "--simulate", stream=True)
+        plan = run(*command, "--simulate", stream=not dashboard)
+        if dashboard:
+            return (*next(pair for pair in versions if pair[0] != pair[1]), True)
+        if system and uri:
+            # A refreshed system plan must never bypass the scoped vendor checks.
+            if plan is None:
+                plan = run(*command, "--simulate")
+            require(not any(re.search(rb"(?m)^Inst " + re.escape(name.encode()) + rb"[: ]", plan)
+                            for name in APT[app]), "Application packages changed. Check the menu again.")
     if check or ((screen or not system) and not confirm("Install these package updates without automatic rollback?")):
         return
     step("Installing the reviewed package updates", 58)
@@ -815,10 +1043,20 @@ def package_update(app, check=False, system=False):
         command.append("--yes")
     run(*command, stream=True, limit=3600)
     step("Checking the updated service", 90)
-    if app != CWA:
+    if not system:
+        if app in APT:
+            for name, (before, expected) in zip(APT[app], versions, strict=True):
+                actual = run("dpkg-query", "-W", "-f=${Version}", name).decode()
+                require(actual == expected, "Unexpected package version after update")
+                if before != actual:
+                    done(f"{name}   {before} -> {actual}")
+        elif app in APK:
+            for name in APK[app]:
+                done(short(run("apk", "list", "--installed", name).decode().strip(), 110))
         unit(app, "restart")
     health(app)
     done("Package operation completed. Local health check passed.")
+    return True
 
 
 def haos(vmid, mac, check):
@@ -835,19 +1073,26 @@ def haos(vmid, mac, check):
                 "Guest agent or HA CLI unavailable. Check Settings → System → Updates before retrying.")
         return response.get("out-data", "")
 
-    choice = "2" if check else menu("haos")
-    if choice == "0":
-        return
-    for section in ("os", "core"):
-        step(f"Checking Home Assistant {section} on VM {vmid}", 15 if section == "os" else 35)
-        info = ha(section, "info")
-        versions = dict(re.findall(r'(?m)^(version|version_latest): "?([0-9.]+)"?\s*$', info))
-        require("version" in versions, "Cannot verify Home Assistant version via guest agent")
-        note(f"  VM {vmid}  {section}  {versions['version']}  latest {versions.get('version_latest', 'unknown')}")
-    if choice == "2":
-        return
-    part = {"1": "os", "3": "core", "4": "backups"}[choice]
-    if confirm(f"Run native Home Assistant {part} operation on VM {vmid}?"):
+    while True:
+        lines, actions = [], []
+        for section in ("os", "core"):
+            step(f"Checking Home Assistant {section} on VM {vmid}", 15 if section == "os" else 35)
+            info = ha(section, "info")
+            versions = dict(re.findall(r'(?m)^(version|version_latest): "?([0-9.]+)"?\s*$', info))
+            require("version" in versions, "Cannot verify Home Assistant version via guest agent")
+            local, target = versions["version"], versions.get("version_latest")
+            label = "OS" if section == "os" else "Core"
+            lines.append(f"{label:<6} {short(local)}  ->  {short(target or 'Unknown')}")
+            if target and tuple(map(int, target.split("."))) > tuple(map(int, local.split("."))):
+                actions.append((section, "Update " + label))
+        summary = f"VM {vmid}   Guest agent responding\n" + "\n".join(lines)
+        if check:
+            note(summary)
+            return
+        part = menu("haos", summary, actions + [("backups", "Create backup"), ("retry", "Check again")])
+        if part != "retry":
+            break
+    if part != "exit" and confirm(f"Run native Home Assistant {part} operation on VM {vmid}?"):
         step(f"Waiting for the native Home Assistant {part} operation", 60)
         ha(part, "new" if part == "backups" else "update")
         done("Native command returned successfully. Verify completion in Home Assistant after restart.")
@@ -1316,6 +1561,18 @@ def official_source(work, app, target, commit):
                 "Missing proxy lockfile")
 
 
+def image_label(current):
+    if current == BASELINE[CWA]:
+        return "4.0.8"
+    record = ROOTS[CWA] / ".pxs-release"
+    if record.is_file() and not record.is_symlink():
+        fields = record.read_text().split()
+        if len(fields) == 2 and fields[1] == current:
+            version(fields[0])
+            return fields[0]
+    return "sha256 " + current[:12]
+
+
 def image_candidate(current, target, pin):
     root = ROOTS[CWA]
     history = root / ".pxs-history"
@@ -1450,6 +1707,11 @@ def migration(app, opts):
             if app in (NPM, Z2M) and not ALPINE and (opts.check or not row):
                 ensure_source_git(opts.check)
         if not row:
+            if opts.check:
+                label = current
+                if app == CWA:
+                    label = image_label(current)
+                return label, label, False
             return
         target = row["to"]
         if app == "adguard":
@@ -1461,9 +1723,11 @@ def migration(app, opts):
         if unsigned:
             pin = target if app == CWA else row["commit"]
             note(f"WARNING: No verified publisher signature for {unsigned}. Pin: {pin}")
-            if opts.check or not unsigned_consent(app, unsigned, pin):
+            if not opts.check and not unsigned_consent(app, unsigned, pin):
                 return
-        if opts.check or not confirm("Stage this update and restart?"):
+        if opts.check:
+            return (image_label(current) if app == CWA else current), unsigned or target, True
+        if not confirm("Stage this update and restart?"):
             return
         paths = [root] + ([Path("/data")] if app == NPM else [])
         mounts = [l.split()[4] for l in Path("/proc/self/mountinfo").read_text().splitlines()]
@@ -1505,6 +1769,8 @@ def migration(app, opts):
             deploy(app, root, current, target, unsigned)
         else:
             deploy(app, root, current if app == CWA else candidate, target)
+        done(f"Updated {NAMES[app]} from {short(current)} to {short(unsigned or target)}")
+        return True
 
 
 def dispatch(opts):
@@ -1533,36 +1799,15 @@ def dispatch(opts):
         require(not ALPINE or app == "adguard", "APK does not accept manifests")
         require(app not in APT, "APT does not accept manifests")
     elif not opts.check:
-        choice = menu(app)
-        if choice == "0":
-            return
-        if choice in ("3", "4"):
-            if app == "vaultwarden" and not ALPINE:
-                layout()
-                healthy()
-                if choice == "3":
-                    return packages()
-                return admin_token()
-            if choice == "3":
-                return package_update(app, system=True)
-            if app == "vaultwarden":
-                return admin_token()
-            step("Checking local service health", 50)
-            health(app)
-            done("Local service check passed.")
-            return
-        opts.check = choice == "2"
-    if app in APT or (ALPINE and app in APK):
-        return package_update(app, opts.check)
-    if app == "vaultwarden":
-        return execute(opts, Path("/opt"))
-    return migration(app, opts)
+        return dashboard(app, opts)
+    return application(app, opts)
 
 
 def main():
     if sys.argv[1:2] == ["--latest"]:
         return latest(sys.argv[2:])
     args = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    args.add_argument("--preview-menu", action="store_true", help="inspect the guest menu without applying changes")
     args.add_argument("--preview-warning", action="store_true", help="show a harmless example warning and exit")
     args.add_argument("--check", action="store_true", help="check without installing an update")
     args.add_argument("--approved", type=Path, help="local owner-signed migration manifest")
@@ -1573,6 +1818,8 @@ def main():
     args.add_argument("--text", action="store_true", help="use text menus and native command output")
     opts = args.parse_args()
     global screen
+    if opts.preview_menu:
+        require(sys.argv[1:] == ["--preview-menu"], "Run the menu preview by itself")
     if opts.preview_warning:
         require(sys.argv[1:] == ["--preview-warning"], "Run preview by itself")
         if use_screen(opts):
@@ -1620,10 +1867,10 @@ def execute(opts, staging):
         target = stage(work, local, opts.approved)
         if target == local:
             done("Already at the verified versions. No changes.")
-            return
+            return (local[0], target[0], False) if opts.check else None
         if opts.check:
             done("Upgrade available. Check only. No changes.")
-            return
+            return (" / ".join(local), " / ".join(target), True)
         require(sys.stdin.isatty(), "Interactive confirmation required")
         warning = "Lab update with downtime. Use an isolated clone with a tested backup and no clients."
         if screen:
@@ -1649,6 +1896,8 @@ def execute(opts, staging):
         space()
         step("Stopping Vaultwarden for the local backup", 74)
         activate(work, target)
+        done(f"Vaultwarden {local[0]} -> {target[0]}   Web Vault {local[1]} -> {target[1]}")
+        return True
 
 
 KEYS = {

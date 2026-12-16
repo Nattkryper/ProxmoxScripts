@@ -263,7 +263,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 35684907eabfed2ac32bb5eba1d3514971129eba52b656430af657e182e787d2
+updates/guest.py	sha256 91f4da6fc68da97b88f2963f1d5b714820267a6de18de5231ff4bac387f5fc67
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -315,9 +315,23 @@ updates/guest.py	size = int(run("du", "-sb", APP).split()[0])
 updates/guest.py	run("cp", "-a", "--reflink=auto", APP, new, limit=1800)
 updates/guest.py	run("chmod", "-R", "a+rX", new / WEB)
 updates/guest.py	p = subprocess.run(self.command(title) + list(args), env=self.env,
-updates/guest.py	run("apt-get", "--error-on=any", "update", stream=True, limit=900)
-updates/guest.py	run("apt-get", "upgrade", "--simulate", stream=True)
-updates/guest.py	run("apt-get", "upgrade", "-y", stream=True, limit=3600)
+updates/guest.py	if app in APT or (ALPINE and app in APK):
+updates/guest.py	run("apk", "update", limit=900)
+updates/guest.py	if app in APT:
+updates/guest.py	run("apt-get", "--error-on=any", "update", limit=900)
+updates/guest.py	return len(run("apk", "list", "--upgradable").splitlines())
+updates/guest.py	plan = run("apt-get", "--no-remove", "upgrade", "--simulate")
+updates/guest.py	require(count, "Cannot read APT simulation")
+updates/guest.py	packaged = app in APT or (ALPINE and app in APK)
+updates/guest.py	packaged = app in APT or (ALPINE and app in APK)
+updates/guest.py	missing = app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"])
+updates/guest.py	status += " / Git missing"
+updates/guest.py	if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
+updates/guest.py	actions.append(("git", "Install missing Git"))
+updates/guest.py	raw = run("journalctl", "--no-pager", "-u", SERVICES.get(app, app), "-n", "25",
+updates/guest.py	if choice == "git":
+updates/guest.py	run("docker", "restart", CWA)
+updates/guest.py	step("Rechecking the application and source", 5)
 updates/guest.py	digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2", "-m", "16", "-p", "1",
 updates/guest.py	runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
 updates/guest.py	f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} --latest "$@"\n').encode()
@@ -355,13 +369,15 @@ updates/guest.py	if app == "docker":
 updates/guest.py	arch = run("dpkg", "--print-architecture").decode().strip()
 updates/guest.py	require(not key.is_symlink() and not source.is_symlink() and source.read_text() == expected
 updates/guest.py	"Repository or signing key changed. Review the vendor source before continuing.")
-updates/guest.py	run("apk", "update", stream=True)
+updates/guest.py	run("apk", "update", stream=not dashboard)
 updates/guest.py	names = () if system else APK[app]
 updates/guest.py	run("apk", "info", "-e", name)
 updates/guest.py	command = ["apk", "upgrade", *names]
-updates/guest.py	run(*command, "--simulate", stream=True)
+updates/guest.py	run(*command, "--simulate", stream=not dashboard)
+updates/guest.py	pending = run("apk", "list", "--upgradable").decode().splitlines()
+updates/guest.py	installed_rows = run("apk", "list", "--installed", first).decode().splitlines()
 updates/guest.py	uri = apt_source(app) if app in APT else None
-updates/guest.py	run("apt-get", "--error-on=any", "update", stream=True, limit=900)
+updates/guest.py	run("apt-get", "--error-on=any", "update", stream=not dashboard, limit=900)
 updates/guest.py	command = ["apt-get", "--no-remove", "upgrade"]
 updates/guest.py	command = ["apt-get", "--no-remove", "install", "--only-upgrade"]
 updates/guest.py	for name in APT[app]:
@@ -369,8 +385,16 @@ updates/guest.py	actual = run("dpkg-query", "-W", "-f=${Status}", name)
 updates/guest.py	policy = run("apt-cache", "policy", name).decode()
 updates/guest.py	current = run("dpkg-query", "-W", "-f=${Version}", name).decode()
 updates/guest.py	run("dpkg", "--compare-versions", target, "gt", current)
-updates/guest.py	run(*command, "--simulate", stream=True)
+updates/guest.py	plan = run(*command, "--simulate", stream=not dashboard)
+updates/guest.py	plan = run(*command, "--simulate")
+updates/guest.py	for name in APT[app]), "Application packages changed. Check the menu again.")
 updates/guest.py	run(*command, stream=True, limit=3600)
+updates/guest.py	if app in APT:
+updates/guest.py	for name, (before, expected) in zip(APT[app], versions, strict=True):
+updates/guest.py	actual = run("dpkg-query", "-W", "-f=${Version}", name).decode()
+updates/guest.py	elif app in APK:
+updates/guest.py	for name in APK[app]:
+updates/guest.py	done(short(run("apk", "list", "--installed", name).decode().strip(), 110))
 updates/guest.py	config = run("qm", "config", vmid).decode()
 updates/guest.py	response = json.loads(run("qm", "guest", "exec", vmid, "--timeout", "600",
 updates/guest.py	NPM: Path("/app"), CWA: Path("/srv/cwa")}
@@ -479,7 +503,6 @@ updates/guest.py	size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
 updates/guest.py	if app in APT:
 updates/guest.py	require(not ALPINE or app == "adguard", "APK does not accept manifests")
 updates/guest.py	require(app not in APT, "APT does not accept manifests")
-updates/guest.py	if app in APT or (ALPINE and app in APK):
 updates/guest.py	unsigned_consent(NPM, BASELINE[NPM], "0" * 40, preview=True)
 updates/guest.py	for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
 vendor/core/api/api.func	_cs_source_func api/exitcodes.func
