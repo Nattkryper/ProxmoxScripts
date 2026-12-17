@@ -263,7 +263,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 9153721419e54bca46a8ada9da7e080a2c32d6ce41ea2fbfcc1cc0ac2658a2e8
+updates/guest.py	sha256 5896de2bd7c60f0b8a0e97e9214415371ab223d45bb3259c415dad249381bedb
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -326,10 +326,55 @@ updates/guest.py	packaged = app in APT or (ALPINE and app in APK)
 updates/guest.py	packaged = app in APT or (ALPINE and app in APK)
 updates/guest.py	missing = app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"])
 updates/guest.py	status += " / Git missing"
+updates/guest.py	DH_IMAGE = "docker.io/fnsys/dockhand@sha256:"
+updates/guest.py	ids = run("docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/dockhand$").split()
+updates/guest.py	project = run("docker", "ps", "-aq", "--no-trunc", "--filter",
+updates/guest.py	"label=com.docker.compose.project=" + DH_PROJECT).split()
+updates/guest.py	networks = run("docker", "network", "ls", "--filter", "name=^pxs-dockhand_default$",
+updates/guest.py	net = json.loads(run("docker", "network", "inspect", "pxs-dockhand_default"))[0]
+updates/guest.py	require(config and (net["Labels"] or {}).get("com.docker.compose.project") == DH_PROJECT
+updates/guest.py	item = json.loads(run("docker", "inspect", "--type", "container", cid))[0]
+updates/guest.py	require(label.get("pxs.owner") == config["owner"] and label.get("com.docker.compose.service") == "dockhand"
+updates/guest.py	and item["Config"]["Image"].removeprefix("docker.io/") ==
+updates/guest.py	and {m["Destination"]: m["Source"] for m in item["Mounts"]} == dh_mounts(config),
+updates/guest.py	mounts["/var/run/docker.sock"] = "/var/run/docker.sock"
+updates/guest.py	note("Dockhand unavailable. Check Docker and any existing Dockhand deployment.")
+updates/guest.py	actions.insert(0, ("dh-connect", "Connect Docker after admin setup"))
+updates/guest.py	setup = ("Docker connected." if config["connected"] else
+updates/guest.py	"Enable authentication and create an admin in Settings.\nThen choose Manage Dockhand > Connect Docker.")
+updates/guest.py	return (f"On your PC use SSH to the VM:\nssh -N -L {port}:127.0.0.1:{port} user@VM_IP\n"
+updates/guest.py	f"Open http://127.0.0.1:{port}\n{setup}")
+updates/guest.py	url = "http://127.0.0.1:" + str(config["port"]) + "/api/auth/settings"
+updates/guest.py	code = run("curl", "-qsS", "--noproxy", "*", "--max-time", "4", "-o", "/dev/null",
+updates/guest.py	run("docker", "compose", "--env-file", "/dev/null", "-p", DH_PROJECT, "-f", "-",
+updates/guest.py	prompt = "Local TCP port (1024-65535). SSH tunnel required."
+updates/guest.py	health("docker")
+updates/guest.py	engine = run("docker", "version", "--format", "{{.Server.Version}}").decode().strip()
+updates/guest.py	require(int(engine.split(".")[0]) >= 28, "Update Docker to 28 or later for loopback isolation.")
+updates/guest.py	run("docker", "compose", "version")
+updates/guest.py	"Enable authentication in Dockhand first. Docker remains disconnected.")
+updates/guest.py	actions = {"dh-install": "Install in setup mode without the Docker socket",
+updates/guest.py	"dh-connect": "Grant control of Docker and restart", "dh-remove": "Remove container, keeping data",
+updates/guest.py	note("Docker socket access gives Dockhand root-equivalent control of this VM."
+updates/guest.py	run("docker", "pull", ref, stream=True, limit=1800)
+updates/guest.py	refs = json.loads(run("docker", "image", "inspect", "--format", "{{json .RepoDigests}}", ref))
+updates/guest.py	require(any(s.removeprefix("docker.io/") == ref.removeprefix("docker.io/") for s in refs),
+updates/guest.py	"Unexpected local Docker image digest")
+updates/guest.py	run("docker", "stop", cid)
+updates/guest.py	run("docker", "rm", cid)
+updates/guest.py	run("docker", "stop", cid)
+updates/guest.py	run("tar", "--one-file-system", "-cf", f.name, "-C", DH, "data", "pxs.json", limit=1800)
+updates/guest.py	run("docker", "start", cid)
+updates/guest.py	run("docker", "restart", cid)
+updates/guest.py	failed = run("docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/dockhand$",
+updates/guest.py	run("docker", "stop", failed)
 updates/guest.py	if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
 updates/guest.py	actions.append(("git", "Install missing Git"))
+updates/guest.py	if app == "docker" and managed:
 updates/guest.py	elif preview and choice in ("git", "token", "panel", "restart"):
 updates/guest.py	"git": "The full menu offers to review the package plan before installing Git. No packages installed.",
+updates/guest.py	if app == "docker" and state == "Healthy":
+updates/guest.py	require(app == "docker", "Docker VM only")
 updates/guest.py	if choice == "git":
 updates/guest.py	run("docker", "restart", CWA)
 updates/guest.py	step("Rechecking the application and source", 5)
@@ -452,9 +497,10 @@ updates/guest.py	run("docker", "rename", held, CWA)
 updates/guest.py	run("docker", "start", CWA)
 updates/guest.py	NPM: ("NginxProxyManager/nginx-proxy-manager", "v"),
 updates/guest.py	links = f"GitHub release\nhttps://github.com/{repo}/releases/tag/{tag}"
+updates/guest.py	links += f"\nDocker Hub image\nhttps://hub.docker.com/r/fnsys/dockhand/tags?name={tag}"
 updates/guest.py	links += f"\nDocker Hub image\nhttps://hub.docker.com/r/crocodilestick/calibre-web-automated/tags?name={tag}"
 updates/guest.py	source = release_links(app, target)
-updates/guest.py	prompt = (f"{NAMES[app]} {target}\n{source}\n"
+updates/guest.py	prompt = (f"{name} {target}\n{source}\n"
 updates/guest.py	"A compromised source could supply malicious code with access to your data. "
 updates/guest.py	"Do you trust this source for this update?"))
 updates/guest.py	require(app in (NPM, Z2M) and re.fullmatch("[0-9a-f]{40}", commit), "Invalid source pin")
@@ -473,6 +519,7 @@ updates/guest.py	require((src / "pnpm-lock.yaml").is_file()
 updates/guest.py	require(all((src / part / "yarn.lock").is_file() for part in ("frontend", "backend")),
 updates/guest.py	download(f"https://api.github.com/repos/{repo}/releases/latest", path, 2**20)
 updates/guest.py	and info["prerelease"] is False and info["html_url"] == f"https://github.com/{repo}/releases/tag/{tag}",
+updates/guest.py	download(f"https://hub.docker.com/v2/repositories/fnsys/dockhand/tags/{tag}", path, 2**20)
 updates/guest.py	download(f"https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/{tag}",
 updates/guest.py	"Unexpected Docker Hub tag or digest")
 updates/guest.py	done("Installed digest matches the stable Docker Hub tag.")

@@ -757,5 +757,189 @@ class Nine(unittest.TestCase):
                          (ROOT / "policy/execution.tsv").read_text().split("updates/guest.py\tsha256 ")[1][:64])
 
 
+class Dockhand(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.pin = "a" * 64
+        self.cid = "b" * 64
+        self.state = {"version": "1.0.61", "history": [self.pin], "owner": "c" * 64,
+                      "port": 3000, "connected": False}
+        self.release = dict(tag_name="v1.0.61", draft=False, prerelease=False,
+                            html_url="https://github.com/Finsys/dockhand/releases/tag/v1.0.61")
+        self.image = dict(name="v1.0.61", digest="sha256:" + self.pin)
+        self.calls = []
+        self.code = b"200"
+        self.project = None
+        stack.enter_context(patch.object(g, "DH", self.root / "dockhand"))
+        stack.enter_context(patch.object(g, "health"))
+        stack.enter_context(patch.object(g, "dh_port", return_value=3000))
+        self.free = stack.enter_context(patch.object(g, "dh_port_free"))
+        stack.enter_context(patch.object(g, "download", self.fetch))
+        self.run = stack.enter_context(patch.object(g, "run", side_effect=self.command))
+        self.original = g.dh_local
+        self.local = stack.enter_context(patch.object(g, "dh_local", return_value=(None, None, False)))
+        self.trust = stack.enter_context(patch.object(g, "unsigned_consent", return_value=True))
+        self.confirm = stack.enter_context(patch.object(g, "confirm", return_value=True))
+
+    def fetch(self, url, path, size):
+        data = {"https://api.github.com/repos/Finsys/dockhand/releases/latest": self.release,
+                "https://hub.docker.com/v2/repositories/fnsys/dockhand/tags/" + self.release["tag_name"]: self.image}
+        path.write_text(json.dumps(data[url]))
+
+    def command(self, *args, **kw):
+        self.calls.append(args)
+        if args[:2] == ("docker", "version"):
+            return b"28.0.1"
+        if args[:2] == ("docker", "image"):
+            return json.dumps(["fnsys/dockhand@" + self.image["digest"]]).encode()
+        if args[:2] == ("docker", "compose") and "up" in args:
+            self.assertIn("--no-build", args)
+            self.assertEqual(args[args.index("--pull")+1], "never")
+            self.project = json.loads(kw["data"])["services"]["dockhand"]
+            config = json.loads((g.DH / "pxs.json").read_bytes())
+            self.local.return_value = (config, self.cid, True)
+        if args[0] == "curl":
+            self.assertIn("--noproxy", args)
+            return self.code
+        return b""
+
+    def test_setup_then_connect(self):
+        g.dockhand("dh-install")
+        self.trust.assert_called_once_with("dockhand", "1.0.61", self.pin)
+        self.assertEqual(self.project["image"], g.DH_IMAGE + self.pin)
+        self.assertEqual(self.project["ports"], ["127.0.0.1:3000:3000"])
+        self.assertNotIn("docker.sock", str(self.project))
+        self.assertRaisesRegex(RuntimeError, "Enable authentication", g.dockhand, "dh-connect")
+        self.assertNotIn("docker.sock", str(self.project))
+        self.code = b"401"
+        g.dockhand("dh-connect")
+        self.assertIn("/var/run/docker.sock:/var/run/docker.sock", self.project["volumes"])
+
+    def test_refuse_changed_auth(self):
+        self.local.return_value = self.state, self.cid, True
+        with patch.object(g, "dh_probe", side_effect=[True, False]):
+            self.assertRaises(RuntimeError, g.dockhand, "dh-connect")
+        self.assertIsNone(self.project)
+
+    def test_cancel_both_prompts(self):
+        for first in (True, False):
+            self.trust.return_value = first
+            self.confirm.return_value = False
+            g.dockhand("dh-install")
+        self.assertFalse(g.DH.exists())
+        self.assertFalse(any(c[1] == "pull" for c in self.calls))
+
+    def test_refuse_wrong_image_before_setup(self):
+        self.run.side_effect = lambda *a, **kw: b"[]" if a[1] == "image" else self.command(*a, **kw)
+        self.assertRaisesRegex(RuntimeError, "digest", g.dockhand, "dh-install")
+        self.assertFalse(g.DH.exists())
+
+    def test_release_validation(self):
+        self.assertIsNone(g.publisher(self.root, "dockhand", self.state))
+        for values in ({"prerelease": True}, {"draft": True}, {"tag_name": "latest"},
+                       {"html_url": "https://example.org/"}):
+            with patch.dict(self.release, values):
+                self.assertRaises(RuntimeError, g.publisher, self.root, "dockhand", None)
+        for values in ({"digest": "sha256:" + "a"*63}, {"digest": "sha256:" + "b"*64},
+                       {"name": "v1.0.62"}):
+            with patch.dict(self.image, values):
+                self.assertRaises(RuntimeError, g.publisher, self.root, "dockhand", self.state)
+        self.assertRaises(RuntimeError, g.publisher, self.root, "dockhand",
+                          dict(self.state, version="1.0.62"))
+
+    def test_update_and_backup(self):
+        g.dockhand("dh-install")
+        self.image.update(name="v1.0.62", digest="sha256:" + "d"*64)
+        self.release.update(tag_name="v1.0.62", html_url=self.release["html_url"][:-1]+"2")
+        actions = [("advanced", "Advanced")]
+        g.dh_options(actions)
+        self.assertEqual(actions[0][0], "dh-update")
+        g.dockhand("dh-update")
+        self.assertTrue(any(c[0] == "tar" for c in self.calls))
+        self.assertEqual(self.project["image"], g.DH_IMAGE + "d"*64)
+        self.assertEqual(self.local.return_value[0]["history"], [self.pin, "d"*64])
+
+    def test_remove_retains_data(self):
+        g.dockhand("dh-install")
+        g.dockhand("dh-remove")
+        self.assertEqual(self.calls[-2:], [("docker", "stop", self.cid), ("docker", "rm", self.cid)])
+        self.assertTrue((g.DH / "data").is_dir())
+        self.assertTrue((g.DH / "pxs.json").is_file())
+
+    def test_network_failure_does_not_block_engine_menu(self):
+        self.local.return_value = self.state, self.cid, True
+        actions = [("app", "Docker"), ("advanced", "Advanced")]
+        with patch.object(g, "download", side_effect=OSError):
+            self.assertIn("check failed", g.dh_options(actions))
+        self.assertEqual([a[0] for a in actions], ["app", "dh-manage", "advanced"])
+
+    def test_managed_identity_and_unexpected_port(self):
+        g.DH.mkdir()
+        (g.DH / "data").mkdir()
+        g.dh_write(self.state)
+        item = {"Config": {"Labels": {"pxs.owner": self.state["owner"], "com.docker.compose.service": "dockhand"},
+                           "Image": "fnsys/dockhand@sha256:" + self.pin},
+                "HostConfig": {"PortBindings": {"3000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "3000"}]}},
+                "Mounts": [{"Source": str(g.DH / "data"), "Destination": str(g.DH / "data")}],
+                "State": {"Running": True}}
+        def inspect(*args):
+            if args[1] == "ps":
+                return self.cid.encode()
+            if args[1] == "network":
+                if args[2] == "ls":
+                    return b"pxs-dockhand_default"
+                return json.dumps([{"Labels": {"com.docker.compose.project": g.DH_PROJECT},
+                                    "Driver": "bridge", "Containers": {self.cid: {}}}]).encode()
+            return json.dumps([item]).encode()
+        self.run.side_effect = inspect
+        original_stat = Path.stat
+        def guest_stat(path, **kw):
+            info = list(original_stat(path, **kw))
+            info[4] = 0
+            info[0] &= ~0o077
+            return os.stat_result(info)
+        with patch.object(Path, "stat", guest_stat):
+            self.assertEqual(self.original(), (self.state, self.cid, True))
+            item["HostConfig"]["PortBindings"]["3000/tcp"][0]["HostIp"] = "0.0.0.0"
+            self.assertRaises(RuntimeError, self.original)
+
+    def test_failed_backup_restarts_original(self):
+        g.dockhand("dh-install")
+        self.image.update(name="v1.0.62", digest="sha256:" + "d"*64)
+        self.release.update(tag_name="v1.0.62", html_url=self.release["html_url"][:-1]+"2")
+        def fail(*args, **kw):
+            if args[0] == "tar":
+                raise RuntimeError("disk full")
+            return self.command(*args, **kw)
+        self.run.side_effect = fail
+        self.assertRaisesRegex(RuntimeError, "disk full", g.dockhand, "dh-update")
+        self.assertEqual(self.calls[-1], ("docker", "start", self.cid))
+        self.assertEqual(json.loads((g.DH / "pxs.json").read_bytes())["history"], [self.pin])
+
+    def test_no_unmanaged_adoption(self):
+        with patch.object(g, "dh_local", self.original):
+            self.run.side_effect = lambda *a, **kw: self.cid.encode() if a[1] == "ps" else b""
+            self.assertRaises(RuntimeError, g.dh_local)
+            self.assertFalse(g.DH.exists())
+
+    def test_occupied_port_and_wrong_guest(self):
+        self.free.side_effect = RuntimeError("occupied")
+        self.assertRaises(RuntimeError, g.dockhand, "dh-install")
+        self.assertRaises(RuntimeError, g.perform, "mqtt", "dh-install", None, None)
+        self.trust.assert_not_called()
+        self.assertFalse(g.DH.exists())
+
+    def test_menu_preview(self):
+        with patch.object(g, "perform") as perform, patch.object(g, "details"), \
+                patch.object(g, "scan", return_value=(("1", "1", False), 0, "Healthy")), \
+                patch.object(g, "menu", side_effect=["dh-install", "exit"]) as menu, \
+                patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+            g.dashboard("docker", Namespace(preview_menu=True))
+            self.assertIn(("dh-install", "Install Dockhand"), menu.call_args.args[2])
+            perform.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

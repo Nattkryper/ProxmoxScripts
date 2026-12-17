@@ -631,11 +631,265 @@ def dashboard_options(app, candidate, count, state):
     return summary, actions + [("advanced", "Advanced options")]
 
 
-def advanced(app, report, preview):
+DH = Path("/opt/dockhand")
+DH_IMAGE = "docker.io/fnsys/dockhand@sha256:"
+DH_PROJECT = "pxs-dockhand"
+
+
+def dh_local():
+    """Only manage our own Compose project. Never adopt a container by name."""
+    require(DH.resolve() == DH, "Unexpected Dockhand directory link")
+    record = DH / "pxs.json"
+    config = None
+    if DH.exists():
+        info = DH.stat()
+        require(DH.is_dir() and info.st_uid == 0 and not info.st_mode & 0o077
+                and not record.is_symlink() and record.is_file() and record.stat().st_uid == 0
+                and (DH / "data").is_dir() and not (DH / "data").is_symlink(),
+                "Existing /opt/dockhand is unmanaged or incomplete. Review locally.")
+        config = json.loads(record.read_bytes())
+        version(config["version"])
+        require(type(config["port"]) is int and 1024 <= config["port"] <= 65535
+                and type(config["connected"]) is bool and digest(config["owner"])
+                and isinstance(config["history"], list) and config["history"]
+                and all(digest(d) for d in config["history"]), "Invalid Dockhand record")
+    ids = run("docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/dockhand$").split()
+    project = run("docker", "ps", "-aq", "--no-trunc", "--filter",
+                  "label=com.docker.compose.project=" + DH_PROJECT).split()
+    require(ids == project and len(ids) <= 1 and (not ids or config),
+            "Unmanaged Dockhand container or Compose project. No changes made.")
+    networks = run("docker", "network", "ls", "--filter", "name=^pxs-dockhand_default$",
+                   "--format", "{{.Name}}").split()
+    if networks:
+        net = json.loads(run("docker", "network", "inspect", "pxs-dockhand_default"))[0]
+        require(config and (net["Labels"] or {}).get("com.docker.compose.project") == DH_PROJECT
+                and net["Driver"] == "bridge" and set(net["Containers"]) <= {i.decode() for i in ids},
+                "Unexpected Dockhand network or other attached containers")
+    if not ids:
+        return config, None, False
+    cid = ids[0].decode()
+    require(digest(cid), "Invalid container ID")
+    item = json.loads(run("docker", "inspect", "--type", "container", cid))[0]
+    label = item["Config"]["Labels"]
+    require(label.get("pxs.owner") == config["owner"] and label.get("com.docker.compose.service") == "dockhand"
+            and item["Config"]["Image"].removeprefix("docker.io/") ==
+            "fnsys/dockhand@sha256:" + config["history"][-1]
+            and item["HostConfig"]["PortBindings"] == {"3000/tcp": [
+                {"HostIp": "127.0.0.1", "HostPort": str(config["port"])}]}
+            and {m["Destination"]: m["Source"] for m in item["Mounts"]} == dh_mounts(config),
+            "Unexpected Dockhand image, mounts or port. Review locally.")
+    return config, cid, item["State"]["Running"]
+
+
+def dh_mounts(config):
+    data = str(DH / "data")
+    mounts = {data: data}
+    if config["connected"]:
+        mounts["/var/run/docker.sock"] = "/var/run/docker.sock"
+    return mounts
+
+
+def dh_options(actions):
+    try:
+        config, cid, running = dh_local()
+    except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError, subprocess.TimeoutExpired):
+        note("Dockhand unavailable. Check Docker and any existing Dockhand deployment.")
+        return "Unavailable"
+    if not cid:
+        actions.insert(-1, ("dh-install", "Reinstall Dockhand" if config else "Install Dockhand"))
+        return "Data retained" if config else "Optional"
+    actions.insert(-1, ("dh-manage", "Manage Dockhand"))
+    status = config["version"] + (" running" if running else " stopped")
+    if not config["connected"]:
+        status += " (setup)"
+    if running:
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                target = publisher(Path(folder), "dockhand", config)
+            if target:
+                actions.insert(-2, ("dh-update", "Update Dockhand to " + target[0]))
+                status += " / update available"
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            status += " / check failed"
+    return status
+
+
+def dh_menu():
+    config, cid, running = dh_local()
+    require(cid, "Dockhand was removed. Check again.")
+    actions = [("dh-stop", "Stop Dockhand") if running else ("dh-start", "Start Dockhand")]
+    if running:
+        if not config["connected"]:
+            actions.insert(0, ("dh-connect", "Connect Docker after admin setup"))
+        actions.extend([("dh-restart", "Restart Dockhand"), ("dh-port", "Change local web port")])
+    actions.append(("dh-remove", "Uninstall and keep data"))
+    return select("Dockhand  |  Advanced", dh_access(config), actions, "Back")
+
+
+def dh_access(config):
+    port = config["port"]
+    setup = ("Docker connected." if config["connected"] else
+             "Enable authentication and create an admin in Settings.\nThen choose Manage Dockhand > Connect Docker.")
+    return (f"On your PC use SSH to the VM:\nssh -N -L {port}:127.0.0.1:{port} user@VM_IP\n"
+            f"Open http://127.0.0.1:{port}\n{setup}")
+
+
+def dh_probe(config):
+    url = "http://127.0.0.1:" + str(config["port"]) + "/api/auth/settings"
+    code = run("curl", "-qsS", "--noproxy", "*", "--max-time", "4", "-o", "/dev/null",
+               "-w", "%{http_code}", url)
+    require(code == b"401" or (not config["connected"] and code == b"200"),
+            "Unexpected Dockhand authentication response")
+    return code == b"401"
+
+
+def dh_write(config):
+    with tempfile.NamedTemporaryFile(dir=DH, delete=False) as f:
+        f.write(json.dumps(config).encode())
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, DH / "pxs.json")
+
+
+def dh_up(config):
+    # No remote Compose files, user-supplied interpolation or implicit pulls.
+    service = {"image": DH_IMAGE + config["history"][-1], "container_name": "dockhand",
+               "restart": "unless-stopped", "labels": {"pxs.owner": config["owner"]},
+               "environment": {"DATA_DIR": str(DH / "data")},
+               "volumes": [src + ":" + dest for dest, src in dh_mounts(config).items()],
+               "ports": [f"127.0.0.1:{config['port']}:3000"]}
+    run("docker", "compose", "--env-file", "/dev/null", "-p", DH_PROJECT, "-f", "-",
+        "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120",
+        data=json.dumps({"services": {"dockhand": service}}).encode(), limit=180)
+
+
+def dh_port(default):
+    prompt = "Local TCP port (1024-65535). SSH tunnel required."
+    if screen:
+        value = screen.dialog("Dockhand", "--inputbox", prompt, "10", "60", str(default))
+    else:
+        value = input(f"{prompt} [{default}] ").strip() or str(default)
+    if value is None:
+        return None
+    require(re.fullmatch("[1-9][0-9]{3,4}", value) and 1024 <= int(value) <= 65535, "Invalid local port")
+    return int(value)
+
+
+def dh_port_free(port):
+    import socket
+    with socket.socket() as check:
+        try:
+            check.bind(("127.0.0.1", port))
+        except OSError:
+            raise RuntimeError("Local port unavailable. Choose another port.") from None
+
+
+def dockhand(choice):
+    health("docker")
+    engine = run("docker", "version", "--format", "{{.Server.Version}}").decode().strip()
+    require(int(engine.split(".")[0]) >= 28, "Update Docker to 28 or later for loopback isolation.")
+    run("docker", "compose", "version")
+    before = dh_local()
+    old, cid, running = before
+    config = dict(old) if old else {"port": 3000, "history": [], "owner": secrets.token_hex(32)}
+    install = choice == "dh-install"
+    require(install == (cid is None), "Dockhand installation changed. Check again.")
+    if install:
+        config["connected"] = False
+    if install or choice == "dh-port":
+        port = dh_port(config["port"])
+        if port is None or (not install and port == config["port"]):
+            return
+        dh_port_free(port)
+        config["port"] = port
+    if install or choice == "dh-update":
+        with tempfile.TemporaryDirectory() as folder:
+            result = publisher(Path(folder), "dockhand", old, reinstall=install)
+        require(result, "No newer Dockhand version.")
+        target, pin = result
+        if not unsigned_consent("dockhand", target, pin):
+            return
+        config["version"] = target
+        if pin not in config["history"]:
+            config["history"] = config["history"] + [pin]
+    if choice == "dh-connect":
+        require(running and not config["connected"] and dh_probe(config),
+                "Enable authentication in Dockhand first. Docker remains disconnected.")
+        config["connected"] = True
+    actions = {"dh-install": "Install in setup mode without the Docker socket",
+               "dh-update": "Back up Dockhand data and upgrade", "dh-port": "Change local port and restart",
+               "dh-connect": "Grant control of Docker and restart", "dh-remove": "Remove container, keeping data",
+               "dh-start": "Start Dockhand", "dh-stop": "Stop Dockhand", "dh-restart": "Restart Dockhand"}
+    require(choice in actions and (install or running or choice in ("dh-start", "dh-remove")),
+            "Start Dockhand first.")
+    note(f"Dockhand {config['version']} | 127.0.0.1:{config['port']} | {DH}/data")
+    note("Docker socket access gives Dockhand root-equivalent control of this VM."
+         if config["connected"] else "Local access only. Keep untrusted users off this VM.")
+    if not confirm(actions[choice] + "?"):
+        return
+    if install or choice == "dh-update":
+        step("Pulling the approved Dockhand digest", 40)
+        ref = DH_IMAGE + pin
+        run("docker", "pull", ref, stream=True, limit=1800)
+        refs = json.loads(run("docker", "image", "inspect", "--format", "{{json .RepoDigests}}", ref))
+        require(any(s.removeprefix("docker.io/") == ref.removeprefix("docker.io/") for s in refs),
+                "Unexpected local Docker image digest")
+    require(before == dh_local(), "Dockhand changed during review. Retry.")
+    if choice in ("dh-stop", "dh-remove"):
+        if running:
+            run("docker", "stop", cid)
+        if choice == "dh-remove":
+            run("docker", "rm", cid)
+        done("Dockhand container removed. Data retained." if choice == "dh-remove" else "Dockhand stopped.")
+        return
+    if install or choice == "dh-port":
+        dh_port_free(config["port"])
+    if choice == "dh-connect":
+        require(dh_probe(old), "Authentication required")
+    if not old:
+        DH.mkdir(mode=0o700)
+        (DH / "data").mkdir(mode=0o700)
+    if choice == "dh-update" or (install and old):
+        step("Preparing a local Dockhand backup", 56)
+        if cid:
+            run("docker", "stop", cid)
+        try:
+            with tempfile.NamedTemporaryFile(dir=DH, prefix="backup-", suffix=".tar", delete=False) as f:
+                run("tar", "--one-file-system", "-cf", f.name, "-C", DH, "data", "pxs.json", limit=1800)
+            note("Backup: " + f.name)
+        except BaseException:
+            if cid:
+                run("docker", "start", cid)
+            raise
+    step("Starting Dockhand and checking local access", 75)
+    if choice == "dh-restart":
+        run("docker", "restart", cid)
+    try:
+        dh_write(config)
+        dh_up(config)
+        current, new_id, active = dh_local()
+        require(current == config and active, "Dockhand did not start")
+        dh_probe(config)
+    except BaseException:
+        # Never launch an old image on a potentially migrated database.
+        note("Check Dockhand locally. Data retained. Restore a matching backup before downgrading.")
+        failed = run("docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/dockhand$",
+                     "--filter", "label=pxs.owner=" + config["owner"]).decode().strip()
+        if failed and digest(failed):
+            run("docker", "stop", failed)
+            if failed == cid and old:
+                dh_write(old)
+        raise
+    done("Dockhand is running.\n" + dh_access(config))
+
+
+def advanced(app, report, preview, managed=False):
     actions = [("details", "Versions and check details"), ("retry", "Check again"),
                ("health", "Check service health")]
     if app in (NPM, Z2M) and not ALPINE and not shutil.which("git", path=ENV["PATH"]):
         actions.append(("git", "Install missing Git"))
+    if app == "docker" and managed:
+        actions.append(("dh-manage", "Manage Dockhand"))
     if app == "vaultwarden":
         actions.append(("token", "Set or change admin token"))
         actions.append(("panel", "Enable or disable admin panel"))
@@ -671,6 +925,8 @@ def dashboard(app, opts):
             screen.percent = 0
         candidate, count, state = scan(app)
         summary, actions = dashboard_options(app, candidate, count, state)
+        if app == "docker" and state == "Healthy":
+            summary += "\nDockhand      " + dh_options(actions)
         report = summary
         if screen:
             report += "\n\n" + "\n".join(screen.notes)
@@ -680,7 +936,11 @@ def dashboard(app, opts):
         while True:
             choice = menu(app, summary, actions)
             if choice == "advanced":
-                choice = advanced(app, report, preview)
+                choice = advanced(app, report, preview, any(k == "dh-manage" for k, _ in actions))
+                if choice == "exit":
+                    continue
+            if choice == "dh-manage":
+                choice = dh_menu()
                 if choice == "exit":
                     continue
             if choice == "exit":
@@ -700,6 +960,9 @@ def perform(app, choice, opts, candidate):
     if choice in ("system", "all") and app == "vaultwarden" and not ALPINE:
         layout()
         healthy()
+    if choice.startswith("dh-"):
+        require(app == "docker", "Docker VM only")
+        return dockhand(choice)
     if choice == "git":
         return ensure_source_git(False)
     if choice in ("token", "panel"):
@@ -1615,6 +1878,7 @@ def deploy(app, root, candidate, target, image_version=None):
 
 AG_KEY = "28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6"
 PUBLISHERS = {
+    "dockhand": ("Finsys/dockhand", "v"),
     "adguard": ("AdguardTeam/AdGuardHome", "v"),
     NPM: ("NginxProxyManager/nginx-proxy-manager", "v"),
     Z2M: ("Koenkk/zigbee2mqtt", ""),
@@ -1628,6 +1892,8 @@ def release_links(app, target):
     repo, prefix = PUBLISHERS[app]
     tag = prefix + target
     links = f"GitHub release\nhttps://github.com/{repo}/releases/tag/{tag}"
+    if app == "dockhand":
+        links += f"\nDocker Hub image\nhttps://hub.docker.com/r/fnsys/dockhand/tags?name={tag}"
     if app == CWA:
         links += f"\nDocker Hub image\nhttps://hub.docker.com/r/crocodilestick/calibre-web-automated/tags?name={tag}"
     return links
@@ -1637,8 +1903,9 @@ def unsigned_consent(app, target, pin, preview=False):
     require(sys.stdin.isatty(), "Interactive confirmation required")
     source = release_links(app, target)
     title = ("Preview | " if preview else "") + "Warning - no verified publisher signature"
-    prompt = (f"{NAMES[app]} {target}\n{source}\n"
-              f"{'Image SHA-256' if app == CWA else 'Commit'}\n{pin}\n\n"
+    name = "Dockhand" if app == "dockhand" else NAMES[app]
+    prompt = (f"{name} {target}\n{source}\n"
+              f"{'Image SHA-256' if app in (CWA, 'dockhand') else 'Commit'}\n{pin}\n\n"
               "A compromised source could supply malicious code with access to your data. "
               "The identifier pins this download but cannot prove who published it.\n\n"
               + ("Demo only. Neither button installs anything." if preview else
@@ -1707,7 +1974,7 @@ def image_candidate(current, target, pin):
     return {"to": pin, "unsigned": target}
 
 
-def publisher(work, app, current):
+def publisher(work, app, current, reinstall=False):
     # Release metadata is a discovery hint, never permission to run code.
     repo, prefix = PUBLISHERS[app]
     step("Checking for the latest release", 30)
@@ -1723,6 +1990,21 @@ def publisher(work, app, current):
     require(target == ".".join(map(str, parsed)), "Noncanonical release")
     note(f"Publisher lists stable version {target}.")
     note(release_links(app, target))
+    if app == "dockhand":
+        path = work / "image.json"
+        download(f"https://hub.docker.com/v2/repositories/fnsys/dockhand/tags/{tag}", path, 2**20)
+        image = json.loads(path.read_bytes())
+        require(image["name"] == tag and re.fullmatch(r"sha256:[0-9a-f]{64}", image["digest"]),
+                "Unexpected Dockhand image metadata")
+        pin = image["digest"][7:]
+        require(parsed >= (1, 0, 61), "Dockhand release predates the reviewed setup flow")
+        if current:
+            installed = version(current["version"])
+            if parsed == installed:
+                require(pin == current["history"][-1], "Refusing changed Dockhand tag")
+                return (target, pin) if reinstall else None
+            require(parsed > installed and pin not in current["history"], "Refusing Dockhand rollback")
+        return target, pin
     if app == CWA:
         path = work / "image.json"
         download(f"https://hub.docker.com/v2/repositories/crocodilestick/calibre-web-automated/tags/{tag}",
