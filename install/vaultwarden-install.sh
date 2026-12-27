@@ -20,7 +20,7 @@ umask 022
 setup_deb_based() {
   msg_info "Installing Dependencies"
   $STD apt install -y \
-    git gpgv \
+    git gpgv python3 \
     build-essential \
     xz-utils \
     pkgconf \
@@ -44,7 +44,11 @@ setup_deb_based() {
     mkdir -p "$work/toolchain"
     cp -a "$work/$component/$dir/." "$work/toolchain/"
   done
-  pxs_unpack "https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/1.37.5" "$work/source" || exit 115
+  pxs_fresh "$work/verified" - - || exit 115
+  local release
+  release=$(<"$work/verified/version")
+  [[ $release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 115
+  mv "$work/verified/source" "$work/source" || exit 115
   msg_info "Building Vaultwarden (Patience)"
   useradd --system --user-group --no-create-home --shell /usr/sbin/nologin vw-build
   mkdir "$work/home"
@@ -52,7 +56,7 @@ setup_deb_based() {
   (
     cd "$work/source" || exit 1
     runuser -u vw-build -- env HOME="$work/home" PATH="$work/toolchain/bin:/usr/bin:/bin" \
-      VW_VERSION=1.37.5 CARGO_BUILD_JOBS="$(nproc)" CARGO_PROFILE_RELEASE_LTO=false \
+      VW_VERSION="$release" CARGO_BUILD_JOBS="$(nproc)" CARGO_PROFILE_RELEASE_LTO=false \
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --features sqlite,mysql,postgresql --release
   ) || exit 115
   msg_ok "Built Vaultwarden"
@@ -64,8 +68,8 @@ setup_deb_based() {
   install -d -m 700 -o vaultwarden -g vaultwarden /opt/vaultwarden/data
   install -m 755 "$work/source/target/release/vaultwarden" /opt/vaultwarden/bin/
   userdel vw-build
+  mv "$work/verified/web-vault" /opt/vaultwarden/web-vault || exit 115
   rm -rf -- "$work"
-  pxs_unpack "https://github.com/dani-garcia/bw_web_builds/releases/download/v2026.10.1/bw_web_v2026.10.1.tar.gz" /opt/vaultwarden/web-vault || exit 115
   [[ -s /opt/vaultwarden/web-vault/index.html ]] || exit 115
   msg_ok "Set up Vaultwarden"
 

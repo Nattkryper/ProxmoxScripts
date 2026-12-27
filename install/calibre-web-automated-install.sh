@@ -23,11 +23,18 @@ docker info >/dev/null || exit 115
 msg_ok "Installed Docker"
 
 msg_info "Installing Calibre-Web-Automated"
-digest=$(pxs_digest "https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8") || exit 115
+pxs_selection || exit 115
+digest=$PXS_PIN
+if [[ $PXS_VERSION == 4.0.8 ]]; then
+  digest=$(pxs_digest "https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8") || exit 115
+  [[ $digest == "$PXS_PIN" ]] || exit 115
+fi
 [[ $digest =~ ^[0-9a-f]{64}$ ]] || exit 115
 image="docker.io/crocodilestick/calibre-web-automated@sha256:$digest"
 docker pull "$image" || exit 115
 mkdir /srv/cwa || exit 115
+printf '%s %s\n' "$PXS_VERSION" "$digest" >/srv/cwa/.pxs-release || exit 115
+printf '%s\n' "$digest" >/srv/cwa/.pxs-history || exit 115
 install -d -m 750 -o 1000 -g 1000 /srv/cwa/{config,ingest,library}
 docker run -d --name calibre-web-automated --restart unless-stopped --pull=never \
   -e PUID=1000 -e PGID=1000 -e TZ=Etc/UTC \

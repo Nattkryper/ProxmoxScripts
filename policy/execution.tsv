@@ -42,8 +42,10 @@ ct/zigbee2mqtt.sh	echo -e "${GATEWAY}${BGN}http://${IP}:8080${CL}"
 install/adguard-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/adguard-install.sh	_cs_source_func lxc/install.func
 install/adguard-install.sh	_cs_source_func lib/forge.func
-install/adguard-install.sh	$STD apt-get install -y gpgv || exit 115
-install/adguard-install.sh	$STD apk add --no-cache gpgv || exit 115
+install/adguard-install.sh	$STD apt-get install -y gpgv python3 || exit 115
+install/adguard-install.sh	pxs_fresh /opt/AdGuardHome - - || exit 115
+install/adguard-install.sh	$STD apk add --no-cache gpgv python3 || exit 115
+install/adguard-install.sh	pxs_fresh /opt/AdGuardHome - - || exit 115
 install/calibre-web-automated-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/calibre-web-automated-install.sh	_cs_source_func lxc/install.func
 install/calibre-web-automated-install.sh	_cs_source_func lib/forge.func
@@ -52,6 +54,7 @@ install/calibre-web-automated-install.sh	$STD apt-get install -y docker.io docke
 install/calibre-web-automated-install.sh	systemctl enable -q --now docker
 install/calibre-web-automated-install.sh	docker info >/dev/null || exit 115
 install/calibre-web-automated-install.sh	msg_ok "Installed Docker"
+install/calibre-web-automated-install.sh	pxs_selection || exit 115
 install/calibre-web-automated-install.sh	digest=$(pxs_digest "https://registry-1.docker.io/v2/crocodilestick/calibre-web-automated/manifests/v4.0.8") || exit 115
 install/calibre-web-automated-install.sh	image="docker.io/crocodilestick/calibre-web-automated@sha256:$digest"
 install/calibre-web-automated-install.sh	docker pull "$image" || exit 115
@@ -104,7 +107,9 @@ install/nginxproxymanager-install.sh	$STD make -j"$(nproc)"
 install/nginxproxymanager-install.sh	$STD make install
 install/nginxproxymanager-install.sh	pxs_unpack "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-$arch.tar.xz" /opt/node || exit 115
 install/nginxproxymanager-install.sh	pxs_unpack "https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz" /opt/yarn || exit 115
+install/nginxproxymanager-install.sh	pxs_selection || exit 115
 install/nginxproxymanager-install.sh	pxs_unpack "https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v2.17.1" /opt/nginxproxymanager || exit 115
+install/nginxproxymanager-install.sh	pxs_fresh /opt/nginxproxymanager "$PXS_VERSION" "$PXS_PIN" || exit 115
 install/nginxproxymanager-install.sh	ln -sf /usr/bin/python3 /usr/bin/python
 install/nginxproxymanager-install.sh	sed -i 's+^daemon+#daemon+g' /opt/nginxproxymanager/docker/rootfs/etc/nginx/nginx.conf
 install/nginxproxymanager-install.sh	cp -r /opt/nginxproxymanager/docker/rootfs/var/www/html/* /var/www/html/
@@ -133,16 +138,16 @@ install/nginxproxymanager-install.sh	curl -qfsS --retry 12 --retry-delay 3 --ret
 install/vaultwarden-install.sh	source "${PXS_ROOT:?}/lib/local.func" || exit 115
 install/vaultwarden-install.sh	_cs_source_func lxc/install.func
 install/vaultwarden-install.sh	_cs_source_func lib/forge.func
-install/vaultwarden-install.sh	$STD apt install -y      git gpgv      build-essential      xz-utils      pkgconf      libssl-dev      libmariadb-dev-compat      libpq-dev      argon2      openssl      util-linux
+install/vaultwarden-install.sh	$STD apt install -y      git gpgv python3      build-essential      xz-utils      pkgconf      libssl-dev      libmariadb-dev-compat      libpq-dev      argon2      openssl      util-linux
 install/vaultwarden-install.sh	msg_info "Preparing locked Rust toolchain and Vaultwarden source"
 install/vaultwarden-install.sh	for component in rustc cargo rust-std; do
 install/vaultwarden-install.sh	pxs_unpack "https://static.rust-lang.org/dist/2026-10-15/$component-1.99.1-$triple.tar.xz" "$work/$component" || exit 115
-install/vaultwarden-install.sh	pxs_unpack "https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/1.37.5" "$work/source" || exit 115
+install/vaultwarden-install.sh	pxs_fresh "$work/verified" - - || exit 115
+install/vaultwarden-install.sh	mv "$work/verified/source" "$work/source" || exit 115
 install/vaultwarden-install.sh	chown -R vw-build: "$work/source" "$work/home"
 install/vaultwarden-install.sh	cd "$work/source" || exit 1
-install/vaultwarden-install.sh	runuser -u vw-build -- env HOME="$work/home" PATH="$work/toolchain/bin:/usr/bin:/bin"        VW_VERSION=1.37.5 CARGO_BUILD_JOBS="$(nproc)" CARGO_PROFILE_RELEASE_LTO=false        CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --features sqlite,mysql,postgresql --release
+install/vaultwarden-install.sh	runuser -u vw-build -- env HOME="$work/home" PATH="$work/toolchain/bin:/usr/bin:/bin"        VW_VERSION="$release" CARGO_BUILD_JOBS="$(nproc)" CARGO_PROFILE_RELEASE_LTO=false        CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --features sqlite,mysql,postgresql --release
 install/vaultwarden-install.sh	install -m 755 "$work/source/target/release/vaultwarden" /opt/vaultwarden/bin/
-install/vaultwarden-install.sh	pxs_unpack "https://github.com/dani-garcia/bw_web_builds/releases/download/v2026.10.1/bw_web_v2026.10.1.tar.gz" /opt/vaultwarden/web-vault || exit 115
 install/vaultwarden-install.sh	Documentation=https://github.com/dani-garcia/vaultwarden
 install/vaultwarden-install.sh	$STD apk add --no-cache      openssl      argon2
 install/vaultwarden-install.sh	$STD apk add --no-cache vaultwarden vaultwarden-openrc
@@ -154,12 +159,14 @@ install/zigbee2mqtt-install.sh	_cs_source_func lib/forge.func
 install/zigbee2mqtt-install.sh	$STD apt-get install -y build-essential git python3 xz-utils util-linux
 install/zigbee2mqtt-install.sh	pxs_unpack "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$arch.tar.xz" /opt/node || exit 115
 install/zigbee2mqtt-install.sh	pxs_unpack "https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz" /opt/pnpm || exit 115
+install/zigbee2mqtt-install.sh	pxs_selection || exit 115
 install/zigbee2mqtt-install.sh	pxs_unpack "https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4" /opt/zigbee2mqtt || exit 115
+install/zigbee2mqtt-install.sh	pxs_fresh /opt/zigbee2mqtt "$PXS_VERSION" "$PXS_PIN" || exit 115
 install/zigbee2mqtt-install.sh	local -a build=(runuser -u z2m-build -- env HOME=/opt/zigbee2mqtt/.build-home
 install/zigbee2mqtt-install.sh	PATH=/opt/node/bin:/opt/pnpm/bin:/usr/bin:/bin CI=true NO_UPDATE_NOTIFIER=1
 install/zigbee2mqtt-install.sh	npm_config_nodedir=/opt/node node /opt/pnpm/bin/pnpm.mjs)
 install/zigbee2mqtt-install.sh	Environment=Z2M_ONBOARD_URL=http://0.0.0.0:8080
-install/zigbee2mqtt-install.sh	$STD apk add zigbee2mqtt zigbee2mqtt-openrc
+install/zigbee2mqtt-install.sh	$STD apk add --no-cache zigbee2mqtt zigbee2mqtt-openrc || exit 115
 install/zigbee2mqtt-install.sh	echo 'onboard_url="http://0.0.0.0:8080"' >>/etc/conf.d/zigbee2mqtt
 install/zigbee2mqtt-install.sh	curl -qfsS --retry 12 --retry-delay 3 --retry-connrefused --max-time 5 http://127.0.0.1:8080/ >/dev/null || exit 115
 lib/local.func	_cs_source_func() {
@@ -168,6 +175,9 @@ lib/local.func	PXS_ENTRY="ct/$name.sh"
 lib/local.func	_pxs_file "install/$name-install.sh" >/dev/null || return 115
 lib/local.func	PXS_ENTRY="tools/pve/$name.sh"
 lib/local.func	PXS_ENTRY="vm/$name-vm.sh"
+lib/local.func	pxs_selection() {
+lib/local.func	pxs_fresh() {
+lib/local.func	/usr/bin/python3 -I "$helper" --fresh "$PXS_APP" "$1" "$2" "$3"
 lib/local.func	pxs_digest() {
 lib/local.func	printf '<div align="center"><h2>%s</h2><p>ProxmoxScripts pilot %.12s</p><p>Based on <a href="https://github.com/community-scripts/ProxmoxVE">Community Scripts</a></p></div>\n' "$1" "$PXS_ID"
 pilot.sh	source "$root/lib/local.func" || exit 115
@@ -200,8 +210,6 @@ policy/artifacts.lock	docker	e429865ad84a083a84fdbd51bf6fd6e4174bbb1610ba0d72ca0
 policy/artifacts.lock	adguard	65272303eebdbf85f12a752e3c6e779c2761aa77f98ee03f9ff20134314fec2c  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_amd64.tar.gz
 policy/artifacts.lock	adguard	811d8c8a0ef66cc2950b98b0becf62d2f065b0306d2d8b5fba4f60c763ea0835  https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_arm64.tar.gz
 policy/artifacts.lock	haos	756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
-policy/artifacts.lock	vaultwarden	6be37dcc95b91a058ecbe614f1a7acff68ca8d23dc2c016cec18517c7173e4cc  https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/1.37.5
-policy/artifacts.lock	vaultwarden	354de9056c871e48db84975985e7d57c111ac6537bd4e4720488019e8638060f  https://github.com/dani-garcia/bw_web_builds/releases/download/v2026.10.1/bw_web_v2026.10.1.tar.gz
 policy/artifacts.lock	vaultwarden	53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a  https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
 policy/artifacts.lock	vaultwarden	5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0  https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
 policy/artifacts.lock	vaultwarden	2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f  https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
@@ -263,7 +271,7 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 04cef1eacaf423557557089d07495bf4326313a8f58ccfb5ad394f2de5147a55
+updates/guest.py	sha256 568d0d8ffb2885c1ec167692e2ea6dc527c5e44453c7ac6a553ed9c55b5c8cdb
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
@@ -280,18 +288,21 @@ updates/guest.py	raw = run("git", "cat-file", "tag", ref, cwd=repo)
 updates/guest.py	require(raw.count(marker) == 1, "Expected one signed Git tag")
 updates/guest.py	run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
 updates/guest.py	if member.issym() and parts[1:] == ("Dockerfile",) and dest.name == "source":
+updates/guest.py	require(info["html_url"] == f"https://github.com/dani-garcia/vaultwarden/releases/tag/{tag}"
+updates/guest.py	and tag == ".".join(map(str, version(tag))), "Unexpected Vaultwarden source")
 updates/guest.py	step(f"Verifying the Vaultwarden {tag} Git tag", 25)
 updates/guest.py	src = work / "source"
 updates/guest.py	unpack(work / "server.tar", src, "source")
 updates/guest.py	settings = (src / "docker/DockerSettings.yaml").read_text()
 updates/guest.py	note(f"Server source\nhttps://github.com/dani-garcia/vaultwarden/releases/tag/{tag}\n"
 updates/guest.py	f"Web Vault source\nhttps://github.com/dani-garcia/bw_web_builds/releases/tag/v{web}")
-updates/guest.py	src = work / "source"
 updates/guest.py	minimum = tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
 updates/guest.py	packages = tomllib.loads((src / "Cargo.lock").read_text())["package"]
 updates/guest.py	if "source" in p:
+updates/guest.py	if p["source"] == f"git+https://github.com/{repo}?rev={rev}#{rev}":
 updates/guest.py	require(p["source"] == "registry+https://github.com/rust-lang/crates.io-index"
 updates/guest.py	and re.fullmatch("[a-f0-9]{64}", p.get("checksum", "")), "Unapproved Cargo dependency")
+updates/guest.py	src = work / "source"
 updates/guest.py	for name in ("rustc", "cargo", "rust-std"):
 updates/guest.py	download("https://static.rust-lang.org/dist/2026-10-15/" + archive.name,
 updates/guest.py	run("chmod", "-R", "a+rX", tool, src)
@@ -514,6 +525,19 @@ updates/guest.py	done("Installed digest matches the stable Docker Hub tag.")
 updates/guest.py	require(app in (NPM, Z2M), "Unsupported source")
 updates/guest.py	download(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", path, 2**20)
 updates/guest.py	url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+updates/guest.py	NPM: "89c43f564422a78bd0732046b636cbcd5e566b03",
+updates/guest.py	download("https://version.home-assistant.io/stable.json", path, 2**20)
+updates/guest.py	download(f"https://api.github.com/repos/{repo}/releases/tags/{tag}", path, 2**20)
+updates/guest.py	source = f"https://github.com/{repo}/releases/tag/{tag}"
+updates/guest.py	require(info["tag_name"] == tag and info["html_url"] == source and info["draft"] is False
+updates/guest.py	url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+updates/guest.py	return tag, assets[0]["digest"][7:], source, url
+updates/guest.py	require(app in (CWA, NPM, Z2M), "Unknown installation target")
+updates/guest.py	validate_cargo(work / "source")
+updates/guest.py	(work / "source").rename(dest / "source")
+updates/guest.py	url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{tag}/AdGuardHome_linux_{arch}.tar.gz"
+updates/guest.py	require(app in (NPM, Z2M) and version(target) > version(BASELINE[app]), "Invalid source selection")
+updates/guest.py	(work / "source").rename(dest)
 updates/guest.py	if shutil.which("git", path=ENV["PATH"]):
 updates/guest.py	note("Git is missing. Official source updates need Git.")
 updates/guest.py	note("Choose Update to install Git from configured Debian repositories.")
@@ -1199,5 +1223,7 @@ vm/docker-vm.sh	echo -e "${TAB}${DGN}Docker: ${BGN}Installing on first boot${CL}
 vm/docker-vm.sh	echo -e "${TAB}${YW}⚠️  Check progress: ${BL}cat /var/log/install-docker.log${CL}"
 vm/haos-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 vm/haos-vm.sh	_cs_source_func pve/vm-core.func
+vm/haos-vm.sh	pxs_selection || exit 115
 vm/haos-vm.sh	URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
+vm/haos-vm.sh	[[ $(pxs_digest "$URL") == "$PXS_PIN" ]] || exit 115
 vm/haos-vm.sh	exec /usr/bin/python3 -I "$menu_home/guest.py" --haos "$VMID" "$MAC" "\$@"

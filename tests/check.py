@@ -16,7 +16,7 @@ import bundle
 
 SENSITIVE = re.compile(
     r"https?://|/dev/(?:tcp|udp)|\b(?:curl|wget|git|nc|ssh|scp|socat|eval|source|"
-    r"docker|mosquitto_passwd|pnpm|pxs_apt_repo|pxs_digest|build_node|runuser|pxs_unpack|cargo|yarn|make|apt-get|apt|apk|pveam|pip|npm|dnf|yum|virt-customize|lxc-attach|"
+    r"docker|mosquitto_passwd|pnpm|pxs_apt_repo|pxs_digest|pxs_selection|pxs_fresh|build_node|runuser|pxs_unpack|cargo|yarn|make|apt-get|apt|apk|pveam|pip|npm|dnf|yum|virt-customize|lxc-attach|"
     r"bash|sh|ash|_cs_source_func|_cs_fetch_text|_vm_download)\b|"
     r"^\s*\.\s|[<>]\(|\bpct\s+(?:exec|push)\b", re.I)
 DENY = re.compile(
@@ -51,6 +51,7 @@ def inspect(files):
                 # Only the reviewed publisher lookups are allowed.
                 for allowed in ('https://api.github.com/repos/{repo}/git/ref/tags/{tag}',
                                 'https://api.github.com/repos/{repo}/releases/latest',
+                                'https://api.github.com/repos/{repo}/releases/tags/{tag}',
                                 'https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest'):
                     line = line.replace(allowed, "reviewed:" + allowed.split(".com/")[-1])
             require(not DENY.search(line), f"Forbidden construct {name}:{number} {line}")
@@ -149,7 +150,7 @@ def check_extension(work, base):
 
 def check_artifacts(files, urls):
     docker = files["vm/docker-vm.sh"].decode()
-    for app, count in (("vaultwarden", 8), ("nginxproxymanager", 5)):
+    for app, count in (("vaultwarden", 6), ("nginxproxymanager", 5)):
         script = files[f"install/{app}-install.sh"].decode()
         expected = set()
         for url in re.findall(r'pxs_unpack "(https://[^"]+)"', script):
@@ -157,6 +158,9 @@ def check_artifacts(files, urls):
                 for part in ("cargo", "rustc", "rust-std"):
                     expected.add(url.replace("$component", part).replace("$arch", arch)
                                  .replace("$triple", cpu + "-unknown-linux-gnu"))
+        if app == "vaultwarden":
+            require('pxs_fresh "$work/verified" - - || exit 115' in script and 'VW_VERSION="$release"' in script,
+                    "Signed Vaultwarden staging")
         require(len(expected) == count and expected == urls[app], app + " asset isolation")
         for guard in (("SIGNUPS_ALLOWED=false", "PUSH_ENABLED=false", "--locked", "DISABLE_ICON_DOWNLOAD=true")
                       if app == "vaultwarden" else ("--frozen-lockfile", "--ignore-scripts",

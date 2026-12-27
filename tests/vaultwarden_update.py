@@ -281,7 +281,8 @@ class Lab(unittest.TestCase):
     def test_vendor(self):
         def dl(url, dest, *args):
             if url == vw.LATEST:
-                dest.write_text(json.dumps({"draft": False, "prerelease": False, "tag_name": self.tag}))
+                dest.write_text(json.dumps({"draft": False, "prerelease": False, "tag_name": self.tag,
+                                            "html_url": f"https://github.com/dani-garcia/vaultwarden/releases/tag/{self.tag}"}))
 
         def extract(archive, dest, prefix):
             if prefix == "source":

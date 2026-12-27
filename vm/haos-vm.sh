@@ -18,6 +18,9 @@ var_os="homeassistant"
 DISK_SIZE="32G"
 
 stable=18.4
+pxs_selection || exit 115
+[[ $PXS_VERSION =~ ^[0-9]+\.[0-9]+$ ]] || exit 115
+stable=$PXS_VERSION
 HA=$(echo "\033[1;34m")
 
 THIN="discard=on,ssd=1,"
@@ -162,6 +165,7 @@ var_version="${BRANCH}"
 msg_info "Retrieving the URL for Home Assistant ${BRANCH} Disk Image"
 URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
 
+[[ $(pxs_digest "$URL") == "$PXS_PIN" ]] || exit 115
 CACHE_FILE="$(vm_image_cache_path "$URL")"
 msg_ok "${CL}${BL}${URL}${CL}"
 

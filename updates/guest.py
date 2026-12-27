@@ -116,6 +116,8 @@ def signed_source(work, tag):
     m = re.match(rb"object ([0-9a-f]{40})\ntype commit\ntag ([^\n]+)\n", body)
     require(m and m[2].decode() == tag, "Signed tag name mismatch")
     commit = m[1].decode()
+    if tag == "1.38.0":
+        require(commit == "d9c15a57f626348db121e48341e2a4c6b56b5547", "Reviewed Vaultwarden tag changed")
     done(f"Server signature verified  ·  {commit[:12]}")
     run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
 
@@ -145,6 +147,8 @@ def stage(work, local):
     info = json.loads((work / "latest").read_bytes())
     require(info["draft"] is False and info["prerelease"] is False, "Expected stable release")
     tag = info["tag_name"]
+    require(info["html_url"] == f"https://github.com/dani-garcia/vaultwarden/releases/tag/{tag}"
+            and tag == ".".join(map(str, version(tag))), "Unexpected Vaultwarden source")
     require(version(tag) >= version(local[0]), "Refusing server downgrade")
     step(f"Verifying the Vaultwarden {tag} Git tag", 25)
     signed_source(work, tag)
@@ -158,7 +162,8 @@ def stage(work, local):
     url = WEB_URL.format(web)
     archive = work / "web.tar.gz"
     step(f"Verifying Web Vault {web}", 38)
-    download(url, archive, 128 << 20)
+    web_pin = "fe02e89015cc97632db06f9f785c189dc421f021f4cbfc9749ef0162ca52c99d" if web == "2026.11.5" else None
+    download(url, archive, 128 << 20, web_pin)
     download(url + ".asc", work / "web.asc", 32768)
     verify(work, WEB_KEY, work / "web.asc", archive)
     unpack(archive, work / WEB, WEB)
@@ -174,16 +179,32 @@ def web_version(root):
     return json.loads((root / WEB / "vw-version.json").read_bytes())["version"]
 
 
-def build(work, tag):
+# Only these Git dependencies from the signed Vaultwarden 1.38.0 lock are accepted.
+VW_GIT = {
+    "mimalloc": ("microsoft/mimalloc", "1c842769cd1ef35f044f659804806505b58f0b48"),
+    "mimalloc-sys": ("microsoft/mimalloc", "1c842769cd1ef35f044f659804806505b58f0b48"),
+    "openidconnect": ("ramosbugs/openidconnect-rs", "9edc936b331641cf3e4841bd192c9268ad70e004"),
+}
+
+
+def validate_cargo(src):
     import tomllib
-    src = work / "source"
     minimum = tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
     require(version(minimum) <= version("1.99.1"), "A reviewed Rust refresh is required")
     packages = tomllib.loads((src / "Cargo.lock").read_text())["package"]
     for p in packages:
         if "source" in p:
+            if p.get("name") in VW_GIT:
+                repo, rev = VW_GIT[p["name"]]
+                if p["source"] == f"git+https://github.com/{repo}?rev={rev}#{rev}":
+                    continue
             require(p["source"] == "registry+https://github.com/rust-lang/crates.io-index"
                     and re.fullmatch("[a-f0-9]{64}", p.get("checksum", "")), "Unapproved Cargo dependency")
+
+
+def build(work, tag):
+    src = work / "source"
+    validate_cargo(src)
     triple = platform.machine() + "-unknown-linux-gnu"
     tool = work / "rust"
     tool.mkdir()
@@ -1756,7 +1777,7 @@ def image_candidate(current, target, pin):
     return {"to": pin, "unsigned": target}
 
 
-def publisher(work, app, current, reinstall=False):
+def publisher(work, app, current, reinstall=False, fresh=False):
     # Release metadata is a discovery hint, never permission to run code.
     repo, prefix = PUBLISHERS[app]
     step("Checking for the latest release", 30)
@@ -1794,12 +1815,19 @@ def publisher(work, app, current, reinstall=False):
         image = json.loads(path.read_bytes())
         require(image["name"] == tag and re.fullmatch(r"sha256:[0-9a-f]{64}", image["digest"]),
                 "Unexpected Docker Hub tag or digest")
+        if fresh:
+            pin = image["digest"][7:]
+            require(parsed >= (4, 0, 8) and ((target == "4.0.8") == (pin == BASELINE[CWA])),
+                    "Older or changed Calibre image")
+            return {"to": target, "pin": pin}
         if image["digest"] == "sha256:" + current:
             done("Installed digest matches the stable Docker Hub tag.")
         else:
             return image_candidate(current, target, image["digest"][7:])
         return
-    if parsed <= version(current):
+    if fresh:
+        require(parsed >= version(BASELINE[app]), "Release older than the reviewed installer")
+    elif parsed <= version(current):
         done("No newer stable version advertised.")
         return
     if app != "adguard":
@@ -1809,6 +1837,8 @@ def publisher(work, app, current, reinstall=False):
         obj = ref["object"]
         require(ref["ref"] == "refs/tags/" + tag and obj["type"] == "commit"
                 and re.fullmatch("[0-9a-f]{40}", obj["sha"]), "Unsupported or invalid release tag")
+        if fresh and target == BASELINE[app]:
+            require(obj["sha"] == FRESH_COMMITS[app], "Reviewed tag was moved")
         return {"to": target, "unsigned": target, "commit": obj["sha"]}
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     require(arch, "Unsupported CPU")
@@ -1820,6 +1850,69 @@ def publisher(work, app, current, reinstall=False):
     require(asset["browser_download_url"] == url and asset["state"] == "uploaded"
             and re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""), "Invalid Linux asset")
     return {"to": target, "arch": arch, "sha256": asset["digest"][7:]}
+
+
+FRESH_COMMITS = {
+    NPM: "89c43f564422a78bd0732046b636cbcd5e566b03",
+    Z2M: "11eb3b11ecf942e1668ffefa250dc039734e30c6",
+}
+
+
+def fresh_plan(work, app):
+    """Resolve unsigned artifacts once on the node before asking for approval."""
+    if app == "haos":
+        path = work / "channel.json"
+        download("https://version.home-assistant.io/stable.json", path, 2**20)
+        tag = json.loads(path.read_bytes())["hassos"]["ova"]
+        require(isinstance(tag, str) and re.fullmatch(r"[1-9][0-9]{0,3}\.(?:0|[1-9][0-9]{0,3})", tag)
+                and tuple(map(int, tag.split("."))) >= (18, 4), "Invalid HAOS VM channel")
+        repo = "home-assistant/operating-system"
+        download(f"https://api.github.com/repos/{repo}/releases/tags/{tag}", path, 2**20)
+        info = json.loads(path.read_bytes())
+        source = f"https://github.com/{repo}/releases/tag/{tag}"
+        require(info["tag_name"] == tag and info["html_url"] == source and info["draft"] is False
+                and info["prerelease"] is False, "Unexpected HAOS release")
+        name = f"haos_ova-{tag}.qcow2.xz"
+        assets = [a for a in info["assets"] if a["name"] == name]
+        url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+        require(len(assets) == 1 and assets[0]["state"] == "uploaded"
+                and assets[0]["browser_download_url"] == url
+                and re.fullmatch("sha256:[0-9a-f]{64}", assets[0].get("digest") or ""),
+                "Missing or ambiguous HAOS VM image")
+        return tag, assets[0]["digest"][7:], source, url
+    require(app in (CWA, NPM, Z2M), "Unknown installation target")
+    row = publisher(work, app, BASELINE[app], fresh=True)
+    return row["to"], row["pin" if app == CWA else "commit"], release_links(app, row["to"]), None
+
+
+def fresh_files(app, dest, target, pin):
+    """Only prepare verified inputs. The existing installers own service creation."""
+    require(dest.is_absolute() and dest.resolve() == dest and not dest.exists(), "Unexpected destination")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        work = Path(tmp)
+        if app == "vaultwarden":
+            tag, _ = stage(work, ("1.38.0", "2026.11.5"))
+            validate_cargo(work / "source")
+            dest.mkdir()
+            (work / "source").rename(dest / "source")
+            (work / WEB).rename(dest / WEB)
+            (dest / "version").write_text(tag)
+        elif app == "adguard":
+            row = publisher(work, app, BASELINE[app], fresh=True)
+            tag, arch = row["to"], row["arch"]
+            require(version(tag) >= (1, 0, 3), "Older AdGuard release")
+            if tag == "1.0.3":
+                pins = {"amd64": "a0c599480f511178abec1fe1c05a7a7656a9772611618f1968243bd62ccabd2e",
+                        "arm64": "87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45"}
+                require(row["sha256"] == pins[arch], "Reviewed AdGuard asset changed")
+            archive = work / "adguard.tar.gz"
+            url = f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{tag}/AdGuardHome_linux_{arch}.tar.gz"
+            download(url, archive, 256 << 20, row["sha256"])
+            adguard_binary(work, archive, tag).rename(dest)
+        else:
+            require(app in (NPM, Z2M) and version(target) > version(BASELINE[app]), "Invalid source selection")
+            official_source(work, app, target, pin)
+            (work / "source").rename(dest)
 
 
 def adguard_binary(work, archive, target):
@@ -1975,6 +2068,10 @@ def dispatch(opts):
 
 
 def main():
+    if sys.argv[1:2] == ["--fresh"]:
+        require(len(sys.argv) == 6 and os.geteuid() == 0 and not Path("/usr/bin/pveversion").exists(),
+                "Expected a guest installation")
+        return fresh_files(sys.argv[2], Path(sys.argv[3]), sys.argv[4], sys.argv[5])
     args = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     args.add_argument("--preview-menu", action="store_true", help="inspect the guest menu without applying changes")
     args.add_argument("--preview-warning", action="store_true", help="show a harmless example warning and exit")

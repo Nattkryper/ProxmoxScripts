@@ -4,7 +4,7 @@ An independently maintained downstream of Proxmox Community Scripts. We keep the
 
 ## Local mode · v0.9.0 lab candidate
 
-Use the [local test instructions](docs/local-mode.md) on this branch. The test archive installs **pxs-test** on a Proxmox node or **update-test** inside a supported guest. Both run reviewed files locally. They never fetch our launcher, release metadata or migration catalog during use. The setup instructions below belong to v0.8.1 and still install the previous signed launchers.
+Fresh installs now check the official stable release or the supported distribution repository during installation. Use the [local test instructions](docs/local-mode.md) on this branch. The test archive installs **pxs-test** on a Proxmox node or **update-test** inside a supported guest. Both run reviewed files locally. They never fetch our launcher, release metadata or migration catalog during use. The setup instructions below belong to v0.8.1 and still install the previous signed launchers.
 
 ## v0.8.1 · Graphical installs and maintenance
 

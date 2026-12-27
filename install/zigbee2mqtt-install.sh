@@ -26,7 +26,12 @@ setup_deb_based() {
   arch=$(arch_resolve x64 arm64) || exit 115
   pxs_unpack "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$arch.tar.xz" /opt/node || exit 115
   pxs_unpack "https://registry.npmjs.org/pnpm/-/pnpm-11.26.0.tgz" /opt/pnpm || exit 115
-  pxs_unpack "https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4" /opt/zigbee2mqtt || exit 115
+  pxs_selection || exit 115
+  if [[ $PXS_VERSION == 2.14.4 ]]; then
+    pxs_unpack "https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/2.14.4" /opt/zigbee2mqtt || exit 115
+  else
+    pxs_fresh /opt/zigbee2mqtt "$PXS_VERSION" "$PXS_PIN" || exit 115
+  fi
 
   msg_info "Setting up Zigbee2MQTT"
   useradd --system --user-group --home-dir /var/lib/zigbee2mqtt --create-home \
@@ -81,7 +86,7 @@ EOF
 
 setup_alpine() {
   msg_info "Installing Alpine-Zigbee2MQTT"
-  $STD apk add zigbee2mqtt zigbee2mqtt-openrc
+  $STD apk add --no-cache zigbee2mqtt zigbee2mqtt-openrc || exit 115
   echo 'onboard_url="http://0.0.0.0:8080"' >>/etc/conf.d/zigbee2mqtt
   if grep -q '^dialout:' /etc/group; then addgroup zigbee2mqtt dialout; fi
   $STD rc-update add zigbee2mqtt

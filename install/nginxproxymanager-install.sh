@@ -85,8 +85,13 @@ msg_ok "Built OpenResty"
 arch=$(arch_resolve x64 arm64) || exit 115
 pxs_unpack "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-$arch.tar.xz" /opt/node || exit 115
 pxs_unpack "https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz" /opt/yarn || exit 115
-RELEASE=2.17.1
-pxs_unpack "https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v2.17.1" /opt/nginxproxymanager || exit 115
+pxs_selection || exit 115
+if [[ $PXS_VERSION == 2.17.1 ]]; then
+  pxs_unpack "https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v2.17.1" /opt/nginxproxymanager || exit 115
+else
+  pxs_fresh /opt/nginxproxymanager "$PXS_VERSION" "$PXS_PIN" || exit 115
+fi
+RELEASE=$PXS_VERSION
 
 msg_info "Setting up Environment"
 ln -sf /usr/bin/python3 /usr/bin/python

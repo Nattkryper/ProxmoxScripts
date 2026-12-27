@@ -1,7 +1,9 @@
 #!/usr/bin/python3 -I
 """Local pxs1 entry point. Package with tools/build_local.py."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
+import io
 import hashlib
+import runpy
 import zipfile
 import tarfile
 import os
@@ -91,18 +93,68 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def confirmation(mode, tag):
+def resolve(root, mode):
+    if mode not in ("haos", "zigbee2mqtt", "nginxproxymanager", "calibre-web-automated"):
+        return None
+    # The unpacked updater belongs to the already verified local kit.
+    resolver = runpy.run_path(str(root / "updates/guest.py"))["fresh_plan"]
+    with tempfile.TemporaryDirectory(dir=root) as folder, redirect_stdout(io.StringIO()):
+        return resolver(Path(folder), mode)
+
+
+def bind_selection(root, identity, mode, plan):
+    """Extend the inventory with data only, keeping all code hashes unchanged."""
+    if plan is None:
+        return identity
+    version, pin, _, url = plan
+    inventory = root / "SHA256SUMS"
+    raw = inventory.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == identity, "Inventory changed")
+    require(re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", version) and
+            re.fullmatch("[a-f0-9]{40}" if mode in ("nginxproxymanager", "zigbee2mqtt")
+                         else "[a-f0-9]{64}", pin), "Bad selection")
+    if mode == "haos":
+        require(url == f"https://github.com/home-assistant/operating-system/releases/download/{version}/haos_ova-{version}.qcow2.xz",
+                "Unexpected HAOS download")
+        lock = root / "policy/artifacts.lock"
+        before = lock.read_bytes()
+        stamp = hashlib.sha256(before).hexdigest().encode() + b"  policy/artifacts.lock\n"
+        require(raw.count(stamp) == 1, "Changed artifact policy")
+        row = f"haos\t{pin}  {url}\n".encode()
+        if version == "18.4":
+            require(row in before.splitlines(keepends=True), "HAOS baseline digest changed")
+        else:
+            data = before + row
+            lock.write_bytes(data)
+            raw = raw.replace(stamp, hashlib.sha256(data).hexdigest().encode() + b"  policy/artifacts.lock\n")
+    data = f"{mode}\t{version}\t{pin}\n".encode("ascii")
+    with (root / "policy/fresh.tsv").open("xb") as file:
+        file.write(data)
+    raw += hashlib.sha256(data).hexdigest().encode() + b"  policy/fresh.tsv\n"
+    inventory.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def confirmation(mode, tag, plan=None):
     name, kind = LABELS[mode]
     purpose = "Open" if kind == "Host tool" else "Start"
     message = f"{tag}\nLocal inventory verified with SHA-256."
-    if kind != "Host tool":
+    if plan:
+        target, pin, source, _ = plan
+        label = "Debian build" if mode == "zigbee2mqtt" else "Stable release"
+        message += (f"\n{label} {target}\nNo verified publisher signature. "
+                    f"A compromised source could supply malicious code.\n{source}\n"
+                    f"{'Commit' if len(pin) == 40 else 'SHA-256'}\n{pin}")
+        if mode == "zigbee2mqtt":
+            message += "\nAlpine uses its signed packages instead."
+    elif kind != "Host tool":
         message += ("\n\nOfficial sources only. Some files are pinned by checksum without "
                     "a verified publisher signature. A compromised source can supply harmful code.")
     return message + f"\n\n{purpose} {name} on this Proxmox node?"
 
 
-def confirm(mode, tag, show):
-    message = confirmation(mode, tag)
+def confirm(mode, tag, show, plan=None):
+    message = confirmation(mode, tag, plan)
     if not show:
         return input(message + " [y/N] ").strip().lower() == "y"
     result = subprocess.run(dialog(LABELS[mode][0]) + [
@@ -123,18 +175,27 @@ def install_test(folder, host, data):
     wrapper = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
                f"echo '{pin}  {payload}' | sha256sum -c - >/dev/null\n"
                f'exec /usr/bin/python3 -I "{payload}" "$@"\n').encode()
+    previous = ("463ffe001a1822278f2ddf233b8a65a84ad192e07dffda2770a207d84a6fd8d6" if host else
+                "04cef1eacaf423557557089d07495bf4326313a8f58ccfb5ad394f2de5147a55")
     with tempfile.TemporaryDirectory(dir=folder) as stage:
         for path, content, mode in ((payload, data, 0o600), (folder / name, wrapper, 0o700)):
-            if os.path.lexists(path):
+            replace = os.path.lexists(path)
+            if replace:
                 require(not path.is_symlink() and path.is_file() and path.stat().st_uid == 0
-                        and not path.stat().st_mode & 0o022 and path.read_bytes() == content,
+                        and not path.stat().st_mode & 0o022, "Unsafe existing test file")
+                current = path.read_bytes()
+                if current == content:
+                    continue
+                require(path.name == name and current == wrapper.replace(pin.encode(), previous.encode()),
                         f"Existing {path.name} differs. No overwrite.")
-                continue
             temp = Path(stage) / path.name
             temp.write_bytes(content)
             temp.chmod(mode)
-            os.link(temp, path)
-    print(f"Installed {name}. Existing launchers unchanged.")
+            if replace:
+                os.replace(temp, path)
+            else:
+                os.link(temp, path)
+    print(f"Installed {name}. Production launchers unchanged.")
 
 
 def haos_identity(vmid):
@@ -207,7 +268,11 @@ def main():
             if not choice:
                 return
             require(choice in apps, "Unknown application")
-            if confirm(choice, tag, show):
+            with loading(show and choice in ("haos", "nginxproxymanager", "zigbee2mqtt", "calibre-web-automated"),
+                         "Official source", "Checking stable release..."):
+                plan = resolve(root, choice)
+            if confirm(choice, tag, show, plan):
+                command[-1] = bind_selection(root, identity, choice, plan)
                 os.umask(0o022)
                 subprocess.run(command + [choice], cwd=root, check=True)
                 return
@@ -218,6 +283,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError,
+    except (OSError, KeyError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError, tarfile.TarError,
             zipfile.BadZipFile) as error:
         sys.exit(f"pxs1 stopped: {error}")

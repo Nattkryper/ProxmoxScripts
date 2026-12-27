@@ -74,6 +74,21 @@ pxs_select() {
   readonly PXS_REPO PXS_TAG PXS_ASSET PXS_BINARY
 }
 
+# Only read validated data from the exact inventory approved on the node.
+pxs_selection() {
+  local path name extra
+  path=$(_pxs_file policy/fresh.tsv) || return 115
+  IFS=$'\t' read -r name PXS_VERSION PXS_PIN extra <"$path" || return 115
+  [[ $name == "$PXS_APP" && -z $extra && $PXS_VERSION =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ &&
+    $PXS_PIN =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 115
+}
+
+pxs_fresh() {
+  local helper
+  helper=$(_pxs_file updates/guest.py) || return 115
+  /usr/bin/python3 -I "$helper" --fresh "$PXS_APP" "$1" "$2" "$3"
+}
+
 pxs_check_ct() {
   [[ $PXS_KIND == ct && ${NSAPP:-} == "$PXS_APP" && ${var_install:-} == "$PXS_APP-install" ]] &&
     [[ ${var_os:-} =~ ^[a-z0-9]+$ && ,$PXS_SYSTEMS, == *",$var_os,"* ]]
