@@ -1,30 +1,19 @@
 #!/usr/bin/python3 -I
-"""Root-owned launcher. GitHub selects a candidate, the local key authorizes it."""
+"""Local pxs1 entry point. Package with tools/build_local.py."""
 from contextlib import contextmanager
 import hashlib
-import json
+import zipfile
+import tarfile
 import os
 from pathlib import Path
 import re
-import runpy
-import stat
 import subprocess
 import sys
 import tempfile
 
-PROJECT = "Nattkryper/ProxmoxScripts"
-SIGNER = "Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMOdYQS1tI34he4IMCgiN7gmQHf39Ew5OqSlyexP3iMzAAAABHNzaDo= ProxmoxScripts-release"
-API = f"https://api.github.com/repos/{PROJECT}/releases/latest"
-RAW = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags"
-STATE = Path("/var/lib/pxs1")
-FLOOR = ("v0.1.0", "87c00d7524c6ca165f8127c10432a70cc78f0be6b4b493d32f033a5bf347cb18")
-VERIFIER = "e417e57c3e2dddd80c64fba9f5b74a7b5a9f6d5bf2920344f7d817286fae1e4f"
-
 
 BRAND = "Dystem's Proxmox Scripts"
 NIC = "nic-offloading-fix"
-NIC_BASE = f"https://raw.githubusercontent.com/{PROJECT}/37c55b1aee80056038923d6cedd66276466069d3/tools/pve/nic-offloading.py"
-NIC_SHA = "6ac62d2935479cd66b0e35c3d08bd2e41c905bc1158317e376bf2622ba63ba0f"
 LABELS = {
     "adguard": ("AdGuard Home", "LXC"),
     "docker": ("Docker Engine", "VM"),
@@ -58,7 +47,7 @@ def graphical(mode):
 
 
 @contextmanager
-def loading(enabled, title="Release verification", message="Looking up the latest release..."):
+def loading(enabled, title="Local installer", message="Checking local files..."):
     if not enabled:
         yield None
         return
@@ -74,24 +63,11 @@ def loading(enabled, title="Release verification", message="Looking up the lates
         require(gauge.wait() == 0, "Verification screen closed")
 
 
-def signed_manifest(work, digest):
-    raw = (work / "manifest.json").read_bytes()
-    require(hashlib.sha256(raw).hexdigest() == digest, "Manifest changed after verification")
-    return json.loads(raw)
-
-
-def choose(work, command, size):
-    # The separate lab tool expires when the signed app release advances.
-    tag, digest = command[-2:]
-    apps = signed_manifest(work, digest)["apps"]
+def choose(apps, tag, size):
     require(isinstance(apps, list) and apps and all(isinstance(app, str) and
             re.fullmatch("[a-z][a-z0-9-]*", app) for app in apps) and len(set(apps)) == len(apps),
-            "Invalid signed menu")
+            "Invalid local menu")
     require(size.columns >= 64 and size.lines >= 18, "Terminal resized. Reopen pxs1.")
-    lab = tag == "v0.2.0" and NIC not in apps
-    if lab:
-        apps.append(NIC)
-        tag += " + Lab"
     height = min(len(apps), size.lines - 12)
     cmd = dialog(f"Main menu  |  {tag}") + [
         "--ok-button", "Select", "--cancel-button", "Exit", "--menu",
@@ -100,8 +76,6 @@ def choose(work, command, size):
     choices = {}
     for number, app in enumerate(apps, 1):
         name, kind = LABELS.get(app, (app, ""))
-        if lab and app == NIC:
-            kind = "Host lab"
         choices[str(number)] = app
         cmd.extend([str(number), f"{name:<33}  {kind}".rstrip()])
     result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=colors())
@@ -117,252 +91,133 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def version(tag):
-    require(isinstance(tag, str) and re.fullmatch(r"v(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", tag),
-            "Expected a stable vMAJOR.MINOR.PATCH tag")
-    return tuple(map(int, tag[1:].split(".")))
-
-
-def check_floor(tag, digest, previous):
-    old, old_hash = previous
-    require(re.fullmatch("[a-f0-9]{64}", old_hash), "Invalid local release record")
-    require(version(tag) >= version(old), f"Refusing rollback from {old} to {tag}")
-    require(tag != old or digest == old_hash, f"Refusing a different manifest for {tag}")
-
-
-def fetch(url, path, limit):
-    # No redirects, credentials, shell interpolation or API-provided asset URLs.
-    subprocess.run(["curl", "-qfsS", "--proto", "=https", "--connect-timeout", "15",
-                    "--max-time", "90", "--retry", "2", "--max-filesize", str(limit),
-                    "-o", str(path), url], check=True)
-    require(0 < path.stat().st_size <= limit, "Invalid download size")
-
-
-def discover(work):
-    path = work / "latest.json"
-    fetch(API, path, 1024 * 1024)
-    release = json.loads(path.read_bytes())
-    tag = release["tag_name"]
-    version(tag)
-    require(release["draft"] is False and release["prerelease"] is False and
-            release["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
-            "Expected a published release for this repository")
-    return tag
-
-
-def authenticate(work, tag, previous, progress=None):
-    base = f"{RAW}/{tag}/release/{tag}"
-    manifest = work / "manifest.json"
-    sig = work / "manifest.json.sig"
-    signers = work / "allowed_signers"
-    signers.write_text(SIGNER + "\n", encoding="ascii")
-    fetch(base + "/manifest.json", manifest, 1024 * 1024)
-    raw = manifest.read_bytes()
-    digest = hashlib.sha256(raw).hexdigest()
-    check_floor(tag, digest, FLOOR)
-    check_floor(tag, digest, previous)
-    fetch(base + "/manifest.json.sig", sig, 16384)
-    subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", str(signers), "-I", PROJECT,
-                    "-n", "proxmoxscripts-release", "-s", str(sig)], input=raw, check=True)
-    meta = json.loads(raw)
-    require(meta["project"] == PROJECT and meta["version"] == tag and
-            meta["channel"] == "install-tested" and
-            meta["authorization"] == "requires detached owner signature",
-            "Wrong release project, version or approval scope")
-    require(meta["sha256"]["tools/verify_release.py"] == VERIFIER,
-            "Verifier changed. A separately approved launcher upgrade is required.")
-    if progress:
-        progress(45, "Owner signature verified. Checking the verifier...")
-    verifier = work / "verify_release.py"
-    fetch(f"{RAW}/{tag}/tools/verify_release.py", verifier, 131072)
-    require(hashlib.sha256(verifier.read_bytes()).hexdigest() == VERIFIER, "Modified verifier")
-    if progress:
-        progress(60, "Downloading and checking the signed bundle...")
-    archive = work / "bundle.tar"
-    fetch(base + "/bundle.tar", archive, 64 * 1024 * 1024)
-    require(hashlib.sha256(archive.read_bytes()).hexdigest() == meta["bundle_sha256"], "Modified bundle")
-    return digest, [sys.executable, "-I", str(verifier), str(work), str(signers), tag, digest]
-
-
-def prepare(work, state, mode="verify", progress=None):
-    record = state / "highest"
-    previous = FLOOR
-    if record.is_symlink():
-        raise ValueError("Unsafe release record")
-    if record.exists():
-        previous = record.read_text(encoding="ascii").split()
-        check_floor(*previous, FLOOR)
-    tag = discover(work)
-    if progress:
-        progress(20, f"Checking the {tag} manifest and owner signature...")
-    digest, command = authenticate(work, tag, previous, progress)
-    if progress:
-        progress(85, "Verifying the installer files...")
-    else:
-        print(f"ProxmoxScripts {tag} | Signed fresh installs", flush=True)
-    # Only advance after signature, archive, full inventory and local pilot checks.
-    subprocess.run(command + ["verify"], check=True,
-                   stdout=None if mode == "verify" else subprocess.DEVNULL,
-                   stderr=subprocess.PIPE if progress else None)
-    if not record.exists() or tuple(previous) != (tag, digest):
-        with tempfile.NamedTemporaryFile(dir=state, delete=False) as pending:
-            pending.write(f"{tag} {digest}\n".encode("ascii"))
-            pending.flush()
-            os.fsync(pending.fileno())
-        os.replace(pending.name, record)
-    if progress:
-        progress(100, f"Verified {tag}")
-    return command
-
-
-def confirm(mode, tag):
-    name, kind = LABELS.get(mode, (mode, ""))
+def confirmation(mode, tag):
+    name, kind = LABELS[mode]
     purpose = "Open" if kind == "Host tool" else "Start"
-    title = f"{name}  |  {kind}" if kind else name
-    message = (f"Release {tag}\n\nOwner signature and SHA-256 checks passed.\n\n"
-               f"{purpose} {name} on this Proxmox node?")
-    result = subprocess.run(dialog(title) + [
-        "--defaultno", "--yes-button", purpose, "--no-button", "Back",
-        "--yesno", message, "13", "60"], env=colors(), stderr=subprocess.PIPE)
+    message = f"{tag}\nLocal inventory verified with SHA-256."
+    if kind != "Host tool":
+        message += ("\n\nOfficial sources only. Some files are pinned by checksum without "
+                    "a verified publisher signature. A compromised source can supply harmful code.")
+    return message + f"\n\n{purpose} {name} on this Proxmox node?"
+
+
+def confirm(mode, tag, show):
+    message = confirmation(mode, tag)
+    if not show:
+        return input(message + " [y/N] ").strip().lower() == "y"
+    result = subprocess.run(dialog(LABELS[mode][0]) + [
+        "--defaultno", "--yes-button", "Continue", "--no-button", "Back",
+        "--scrolltext", "--yesno", message, "16", "60"], env=colors(), stderr=subprocess.PIPE)
     if result.returncode == 1 or (result.returncode == 255 and not result.stderr):
         return False
     require(result.returncode == 0, "Confirmation dialog failed")
     return True
 
 
-def start_verified(work, command, mode):
-    # The signed CLI owns a text prompt. Use its pinned inventory reader for
-    # graphical launches, with a fresh verification after the operator confirms.
-    tag, digest = command[-2:]
-    verifier = work / "verify_release.py"
-    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
-        root = Path(folder)
-        with loading(True, "Preparing installer", "Rechecking the signed release...") as progress:
-            require(not verifier.is_symlink() and hashlib.sha256(verifier.read_bytes()).hexdigest() == VERIFIER,
-                    "Modified verifier")
-            subprocess.run(command + ["verify"], check=True, capture_output=True)
-            progress(55, "Checking bundle integrity and the selected entry...")
-            meta = signed_manifest(work, digest)
-            archive = (work / "bundle.tar").read_bytes()
-            require(meta["version"] == tag and hashlib.sha256(archive).hexdigest() == meta["bundle_sha256"],
-                    "Release changed after verification")
-            unpack = runpy.run_path(str(verifier))["unpack"]
-            identity = meta["candidate_id"]
-            apps = unpack(archive, identity, root)
-            require(apps == meta["apps"] and mode in apps, "Unknown release entry")
-            progress(85, "Validating installer files...")
-            pilot = ["/bin/bash", "-p", "pilot.sh", identity]
-            subprocess.run(pilot + ["verify"], cwd=root, capture_output=True, check=True)
-            progress(100, "Ready")
-        previous = os.umask(0o022)
-        try:
-            subprocess.run(pilot + [mode], cwd=root, check=True)
-        finally:
-            os.umask(previous)
+def install_test(folder, host, data):
+    require(folder.resolve() == folder and folder.stat().st_uid == 0 and not folder.stat().st_mode & 0o022,
+            "Unsafe command directory")
+    name = "pxs-test" if host else "update-test"
+    pin = hashlib.sha256(data).hexdigest()
+    payload = folder / (".pxs-local-" + pin + (".pyz" if host else ".py"))
+    wrapper = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
+               f"echo '{pin}  {payload}' | sha256sum -c - >/dev/null\n"
+               f'exec /usr/bin/python3 -I "{payload}" "$@"\n').encode()
+    with tempfile.TemporaryDirectory(dir=folder) as stage:
+        for path, content, mode in ((payload, data, 0o600), (folder / name, wrapper, 0o700)):
+            if os.path.lexists(path):
+                require(not path.is_symlink() and path.is_file() and path.stat().st_uid == 0
+                        and not path.stat().st_mode & 0o022 and path.read_bytes() == content,
+                        f"Existing {path.name} differs. No overwrite.")
+                continue
+            temp = Path(stage) / path.name
+            temp.write_bytes(content)
+            temp.chmod(mode)
+            os.link(temp, path)
+    print(f"Installed {name}. Existing launchers unchanged.")
 
 
-def verify_nic(folder):
-    tool = folder / "nic-offloading.py"
-    signature = folder / "nic-offloading.py.sig"
-    signers = folder / "allowed_signers"
-    signers.write_text(SIGNER + "\n", encoding="ascii")
-    fetch(NIC_BASE, tool, 131072)
-    raw = tool.read_bytes()
-    require(hashlib.sha256(raw).hexdigest() == NIC_SHA, "Modified Intel NIC tool")
-    fetch(NIC_BASE + ".sig", signature, 16384)
-    subprocess.run(["ssh-keygen", "-Y", "verify", "-q", "-f", str(signers), "-I", PROJECT,
-                    "-n", "proxmoxscripts-nic-lab", "-s", str(signature)], input=raw, check=True)
-    return [sys.executable, "-I", str(tool)]
-
-
-def nic_menu(folder):
-    title = LABELS[NIC][0] + "  |  Lab"
-    with loading(True, title, "Checking the separate host tool signature and SHA-256...") as progress:
-        tool = verify_nic(folder)
-        progress(80, "Reading local interface settings...")
-        preview = subprocess.run(tool + ["--check"], capture_output=True, text=True)
-        progress(100, "Finished checking")
-    message = "Signed lab tool  |  Read-only preview\n\n" + (preview.stderr or preview.stdout)
-    shown = subprocess.run(dialog(title) + ["--scrolltext", "--msgbox", message, "17", "60"], env=colors())
-    if shown.returncode or preview.returncode:
-        return
-    if os.get_terminal_size().columns < 78:
-        subprocess.run(dialog(title) + ["--msgbox", "Widen to 78 columns for trials or restore.", "8", "60"],
-                       env=colors())
-        return
-    rows = subprocess.run(tool + ["--list"], capture_output=True, text=True, check=True).stdout
-    devices = {}
-    cmd = dialog(title) + ["--separate-output", "--cancel-button", "Back", "--checklist",
-                           "Space selects a NIC for trial or restore. Each requires confirmation. "
-                           "Changes can interrupt networking.", "15", "74", "5"]
-    for line in rows.splitlines():
-        name, driver, pci, mac = line.split()
-        require(re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", name) and name not in devices,
-                "Invalid network interface")
-        devices[name] = [name, driver, pci, mac]
-        cmd.extend([name, f"Intel {driver}  {mac}", "OFF"])
-    require(devices, "No supported NICs")
-    result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=colors())
-    if result.returncode in (1, 255):
-        return
-    selected = result.stderr.splitlines()
-    require(result.returncode == 0 and len(set(selected)) == len(selected)
-            and all(name in devices for name in selected), "Invalid NIC selection")
-    for name in selected:
-        subprocess.run(tool + ["--select", *devices[name]], env=colors(), check=True)
-
-
-def launch(work, mode, graphical_menu, command):
-    if not graphical_menu:
-        if mode != "verify":
-            subprocess.run(command + [mode], check=True)
-        return
-    require(os.geteuid() == 0 and sys.stdin.isatty(), "Interactive root terminal required")
-    while True:
-        selected = choose(work, command, os.get_terminal_size()) if mode == "menu" else mode
-        if not selected:
-            return
-        apps = signed_manifest(work, command[-1])["apps"]
-        if mode == "menu" and selected == NIC and command[-2] == "v0.2.0" and NIC not in apps:
-            with tempfile.TemporaryDirectory(dir=work) as folder:
-                nic_menu(Path(folder))
-            continue
-        require(selected in apps, "Unknown release entry")
-        if confirm(selected, command[-2]):
-            return start_verified(work, command, selected)
-        if mode != "menu":
-            return
+def haos_identity(vmid):
+    require(re.fullmatch("[1-9][0-9]{2,8}", vmid), "Expected a VM ID")
+    path = Path("/opt/proxmoxscripts/haos") / vmid / "update"
+    require(path.resolve() == path and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022,
+            "Unsafe HAOS wrapper")
+    matches = re.findall(r' --haos "([0-9]+)" "([a-fA-F0-9:]+)" "\$@"$', path.read_text(), re.M)
+    require(len(matches) == 1 and matches[0][0] == vmid, "Missing or changed VM binding")
+    return matches[0][1]
 
 
 def main():
-    import fcntl
-    require(os.geteuid() == 0, "Run as root on Proxmox VE")
+    from verify_release import unpack
     mode = sys.argv[1] if len(sys.argv) > 1 else "menu"
-    require(len(sys.argv) <= 2 and re.fullmatch("[a-z][a-z0-9-]*", mode),
-            "Use pxs1 [menu|list|verify|application]")
+    require((len(sys.argv) <= 2 and mode in (*LABELS, "menu", "verify", "list", "--setup-test"))
+            or (len(sys.argv) == 3 and mode == "haos-update"),
+            "Use pxs-test [menu|verify|list|application|haos-update VMID]")
+    require(os.geteuid() == 0, "Run as root on Proxmox VE")
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
     os.umask(0o077)
-    STATE.mkdir(mode=0o700, exist_ok=True)
-    info = STATE.lstat()
-    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
-            "Expected a private root-owned /var/lib/pxs1")
+    show = mode not in ("--setup-test", "haos-update") and graphical(mode)
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
-        # Serialize discovery and promotion, then keep this run on its verified kit.
-        work = Path(folder)
-        show = graphical(mode)
-        with loading(show) as progress:
-            fd = os.open(STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-                command = prepare(work, STATE, mode, progress)
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        launch(work, mode, show, command)
+        root = Path(folder)
+        with loading(show) as progress, zipfile.ZipFile(sys.argv[0]) as kit:
+            identity = kit.read("identity").decode("ascii")
+            require(re.fullmatch("[a-f0-9]{64}", identity), "Invalid inventory")
+            apps = unpack(kit.read("bundle.tar"), identity, root)
+            require(set(apps) == set(LABELS) and len(apps) == len(LABELS), "Unexpected local menu")
+            if progress:
+                progress(70, "Checking installer files...")
+            guest = root / "updates/guest.py"
+            if mode == "--setup-test":
+                host = Path("/usr/bin/pveversion").is_file()
+                if not host:
+                    require(not Path("/usr/sbin/qm").exists(), "Cannot identify node")
+                folder = Path("/usr/local/bin")
+                folder.mkdir(mode=0o755, exist_ok=True)
+                install_test(folder, host, Path(sys.argv[0]).read_bytes() if host else guest.read_bytes())
+                return
+            if mode == "haos-update":
+                vmid = sys.argv[2]
+                subprocess.run([sys.executable, "-I", str(guest), "--haos", vmid, haos_identity(vmid)], check=True)
+                return
+            command = ["/bin/bash", "-p", "pilot.sh", identity]
+            subprocess.run(command + ["verify"], cwd=root, check=True, capture_output=True)
+            if progress:
+                progress(100, "Ready")
+        tag = "Local test  |  " + identity[:12]
+        if mode == "verify":
+            print("Verified local inventory", identity)
+            return
+        if mode == "list":
+            print(*apps, sep="\n")
+            return
+        require(sys.stdin.isatty(), "Interactive console required")
+        while True:
+            choice = mode
+            if mode == "menu":
+                if show:
+                    choice = choose(apps, tag, os.get_terminal_size())
+                else:
+                    for i, app in enumerate(apps, 1):
+                        print(f"{i}. {LABELS[app][0]}")
+                    number = input("Select an item or press Enter to exit: ").strip()
+                    if not number:
+                        return
+                    require(number in {str(i) for i in range(1, len(apps)+1)}, "Invalid item")
+                    choice = apps[int(number)-1]
+            if not choice:
+                return
+            require(choice in apps, "Unknown application")
+            if confirm(choice, tag, show):
+                os.umask(0o022)
+                subprocess.run(command + [choice], cwd=root, check=True)
+                return
+            if mode != "menu":
+                return
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, ValueError, TypeError, subprocess.CalledProcessError) as error:
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError,
+            zipfile.BadZipFile) as error:
         sys.exit(f"pxs1 stopped: {error}")

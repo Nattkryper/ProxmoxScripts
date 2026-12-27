@@ -397,12 +397,12 @@ class Nine(unittest.TestCase):
         self.mock("apt_source")
         self.opts.check = False
         self.opts.install = True
-        preview = self.mock("latest")
+        preview = self.mock("application")
         install = self.mock("install_menu")
         preview.side_effect = RuntimeError("repository mismatch")
         with self.assertRaises(RuntimeError):
             g.dispatch(self.opts)
-        preview.assert_called_once_with(["--check"])
+        preview.assert_called_once_with("mqtt", Namespace(check=True))
         install.assert_not_called()
 
     def test_linked_profiles(self):
@@ -459,40 +459,17 @@ class Nine(unittest.TestCase):
         g.haos("123", mac, True)
         self.assertTrue(all(c.args[-1] == "info" for c in self.run.call_args_list if "exec" in c.args))
 
-    def test_catalog_scope(self):
-        signed = self.root / "updates.json"
-        row = dict(app=g.Z2M, arch="amd64", os="debian", sha256="a" * 64, **{"from": "2.14.4", "to": "2.14.5"})
-        def save():
-            signed.write_text(json.dumps(dict(project=g.PROJECT, release="v0.3.0", transitions=[row])))
-        save()
-        with patch.object(g.platform, "machine", return_value="x86_64"):
-            self.assertEqual(g.catalog(self.root, g.Z2M, "2.14.4", signed), row)
-            self.assertIsNone(g.catalog(self.root, g.NPM, "2.14.4", signed))
-            self.assertIsNone(g.catalog(self.root, g.Z2M, "2.14.5", signed))
-            row["to"] = "2.13.0"
-            save()
-            with self.assertRaises(RuntimeError):
-                g.catalog(self.root, g.Z2M, "2.14.4", signed)
-            self.run.side_effect = RuntimeError("bad signature")
-            with self.assertRaises(RuntimeError):
-                g.catalog(self.root, g.Z2M, "2.14.4", signed)
-        self.download.assert_not_called()
+    def test_no_owner_update_route(self):
+        code = Path(g.__file__).read_text(encoding="utf8")
+        for marker in ("Nattkryper/", "raw.githubusercontent.com", "ssh-keygen", "PXS_RELEASE",
+                       "--latest", "--approved", "updates.json", "runpy"):
+            self.assertNotIn(marker, code)
 
-    def test_real_install_only_signature(self):
-        kit = ROOT / "release/v0.2.0"
-        def download(url, path, size):
-            if url.endswith("latest"):
-                path.write_text(json.dumps(dict(tag_name="v0.2.0", draft=False, prerelease=False,
-                                               html_url=f"https://github.com/{g.PROJECT}/releases/tag/v0.2.0")))
-            else:
-                shutil.copyfile(kit / url.split("/")[-1], path)
-        def verify(*args, data):
-            self.assertEqual(args[:3], ("ssh-keygen", "-Y", "verify"))
-            subprocess.run(args, input=data, check=True)
-        self.download.side_effect = download
-        self.run.side_effect = verify
-        self.assertIsNone(g.catalog(self.root, "adguard", "1.0.2", None))
-        self.assertEqual(self.download.call_count, 3)
+    def test_only_official_publishers(self):
+        self.assertEqual({app: row[0] for app, row in g.PUBLISHERS.items()}, {
+            "adguard": "AdguardTeam/AdGuardHome", g.CWA: "crocodilestick/Calibre-Web-Automated",
+            g.Z2M: "Koenkk/zigbee2mqtt", g.NPM: "NginxProxyManager/nginx-proxy-manager",
+            "dockhand": "Finsys/dockhand"})
 
     def fixture(self, app, number):
         repo, prefix = g.PUBLISHERS[app]
@@ -546,7 +523,6 @@ class Nine(unittest.TestCase):
 
     def test_git_preflight_read_only_and_current(self):
         self.mock("health")
-        self.mock("catalog").return_value = None
         self.mock("publisher").return_value = None
         self.mock("current_version").return_value = "2.0.0"
         consent = self.mock("confirm")
@@ -582,7 +558,6 @@ class Nine(unittest.TestCase):
     def test_git_failure_stops_before_source_fetch(self):
         self.mock("health")
         self.mock("current_version").return_value = g.BASELINE[g.Z2M]
-        self.mock("catalog").return_value = None
         self.fixture(g.Z2M, "2.14.5")
         self.mock("unsigned_consent").return_value = True
         self.mock("confirm").return_value = True
@@ -607,7 +582,6 @@ class Nine(unittest.TestCase):
     def test_unsigned_confirmation_gate(self):
         self.mock("health")
         self.mock("current_version").return_value = g.BASELINE[g.Z2M]
-        self.mock("catalog").return_value = None
         self.fixture(g.Z2M, "2.14.5")
         warning = self.mock("unsigned_consent")
         confirm = self.mock("confirm")
@@ -624,13 +598,11 @@ class Nine(unittest.TestCase):
             g.migration(g.Z2M, self.opts)
             warning.assert_called_once_with(g.Z2M, "2.14.5", "c"*40)
             confirm.assert_not_called()
-            warning.return_value = True
-            confirm.return_value = False
-            g.migration(g.Z2M, self.opts)
             fetch.assert_not_called()
             deploy.assert_not_called()
-            confirm.return_value = True
+            warning.return_value = True
             g.migration(g.Z2M, self.opts)
+            confirm.assert_not_called()
             fetch.assert_called_once()
             build.assert_called_once()
             deploy.assert_called_once_with(g.Z2M, self.root, build.return_value, "2.14.5")
@@ -682,20 +654,19 @@ class Nine(unittest.TestCase):
         path = g.adguard_binary(self.root, archive, "1.0.3")
         self.assertFalse((path / "README.md").exists())
 
-    def test_catalog_failure_never_falls_through(self):
+    def test_official_failure_never_falls_through(self):
         self.mock("health")
         self.mock("current_version").return_value = "2.17.1"
-        self.mock("catalog").side_effect = RuntimeError("bad catalog")
-        discover = self.mock("publisher")
-        with patch.dict(g.ROOTS, {g.NPM: self.root}), self.assertRaisesRegex(RuntimeError, "bad catalog"):
+        self.mock("publisher").side_effect = RuntimeError("bad source")
+        deploy = self.mock("deploy")
+        with patch.dict(g.ROOTS, {g.NPM: self.root}), self.assertRaisesRegex(RuntimeError, "bad source"):
             g.migration(g.NPM, self.opts)
-        discover.assert_not_called()
+        deploy.assert_not_called()
 
     def test_vendor_patch_preview_cancel_and_install(self):
         self.mock("health")
         self.mock("verify")
         self.mock("current_version").return_value = "1.0.2"
-        self.mock("catalog").return_value = None
         self.mock("publisher").return_value = dict(to="1.0.3", arch="amd64", sha256="a"*64)
         self.mock("adguard_binary").return_value = self.root
         deploy = self.mock("deploy")
@@ -720,7 +691,7 @@ class Nine(unittest.TestCase):
             self.mock("current_version").return_value = "1.0.2"
             self.mock("verify")
             self.mock("shutil").which.return_value = "/usr/bin/gpgv"
-            self.mock("catalog").return_value = dict(to="1.0.3", sha256="a"*64, arch="amd64")
+            self.mock("publisher").return_value = dict(to="1.0.3", sha256="a"*64, arch="amd64")
             self.mock("confirm").return_value = True
             deploy = self.mock("deploy")
             self.opts.check = False
@@ -807,7 +778,9 @@ class Dockhand(unittest.TestCase):
 
     def test_setup_then_connect(self):
         g.dockhand("dh-install")
-        self.trust.assert_called_once_with("dockhand", "1.0.61", self.pin)
+        self.assertEqual(self.trust.call_args.args, ("dockhand", "1.0.61", self.pin))
+        self.assertIn("without Docker socket", self.trust.call_args.kwargs["action"])
+        self.confirm.assert_not_called()
         self.assertEqual(self.project["image"], g.DH_IMAGE + self.pin)
         self.assertEqual(self.project["ports"], ["127.0.0.1:3000:3000"])
         self.assertNotIn("docker.sock", str(self.project))
@@ -823,11 +796,10 @@ class Dockhand(unittest.TestCase):
             self.assertRaises(RuntimeError, g.dockhand, "dh-connect")
         self.assertIsNone(self.project)
 
-    def test_cancel_both_prompts(self):
-        for first in (True, False):
-            self.trust.return_value = first
-            self.confirm.return_value = False
-            g.dockhand("dh-install")
+    def test_cancel_combined_prompt(self):
+        self.trust.return_value = False
+        g.dockhand("dh-install")
+        self.confirm.assert_not_called()
         self.assertFalse(g.DH.exists())
         self.assertFalse(any(c[1] == "pull" for c in self.calls))
 

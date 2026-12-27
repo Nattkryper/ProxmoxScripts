@@ -263,11 +263,10 @@ tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", unit.name)
 tools/pve/nic-offloading.py	result = subprocess.run(["/usr/bin/whiptail", "--title", "Intel NIC offloading", "--defaultno",
 tools/pve/nic-offloading.py	run("systemctl", "is-active", "--quiet", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
 tools/pve/nic-offloading.py	run("systemctl", "stop", rollback_timer(record["nic"]["name"], record["token"]) + ".timer")
-updates/guest.py	sha256 5896de2bd7c60f0b8a0e97e9214415371ab223d45bb3259c415dad249381bedb
+updates/guest.py	sha256 04cef1eacaf423557557089d07495bf4326313a8f58ccfb5ad394f2de5147a55
 updates/guest.py	REPO = "https://github.com/dani-garcia/vaultwarden.git"
 updates/guest.py	LATEST = "https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest"
 updates/guest.py	WEB_URL = "https://github.com/dani-garcia/bw_web_builds/releases/download/v{0}/bw_web_v{0}.tar.gz"
-updates/guest.py	OWNER = "Nattkryper/ProxmoxScripts sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMOdYQS1tI34he4IMCgiN7gmQHf39Ew5OqSlyexP3iMzAAAABHNzaDo= ProxmoxScripts-release"
 updates/guest.py	"cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz":
 updates/guest.py	"cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz":
 updates/guest.py	def run(*args, cwd="/", data=None, limit=300, stream=False):
@@ -280,12 +279,10 @@ updates/guest.py	run("git", "-c", "fetch.fsckObjects=true", "-c", "http.followRe
 updates/guest.py	raw = run("git", "cat-file", "tag", ref, cwd=repo)
 updates/guest.py	require(raw.count(marker) == 1, "Expected one signed Git tag")
 updates/guest.py	run("git", "archive", "--prefix=source/", "-o", work / "server.tar", commit, cwd=repo)
-updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", "Nattkryper/ProxmoxScripts",
 updates/guest.py	if member.issym() and parts[1:] == ("Dockerfile",) and dest.name == "source":
-updates/guest.py	f"Verifying the Vaultwarden {tag} Git tag", 25)
-updates/guest.py	download("https://codeload.github.com/dani-garcia/vaultwarden/tar.gz/refs/tags/" + tag,
+updates/guest.py	step(f"Verifying the Vaultwarden {tag} Git tag", 25)
 updates/guest.py	src = work / "source"
-updates/guest.py	unpack(work / "server.tar", src, "vaultwarden-" + tag if manifest else "source")
+updates/guest.py	unpack(work / "server.tar", src, "source")
 updates/guest.py	settings = (src / "docker/DockerSettings.yaml").read_text()
 updates/guest.py	note(f"Server source\nhttps://github.com/dani-garcia/vaultwarden/releases/tag/{tag}\n"
 updates/guest.py	f"Web Vault source\nhttps://github.com/dani-garcia/bw_web_builds/releases/tag/v{web}")
@@ -356,6 +353,8 @@ updates/guest.py	"Enable authentication in Dockhand first. Docker remains discon
 updates/guest.py	actions = {"dh-install": "Install in setup mode without the Docker socket",
 updates/guest.py	"dh-connect": "Grant control of Docker and restart", "dh-remove": "Remove container, keeping data",
 updates/guest.py	note("Docker socket access gives Dockhand root-equivalent control of this VM."
+updates/guest.py	warning = ("Docker socket access grants root-equivalent VM control." if config["connected"]
+updates/guest.py	else "Starts without Docker socket access.")
 updates/guest.py	run("docker", "pull", ref, stream=True, limit=1800)
 updates/guest.py	refs = json.loads(run("docker", "image", "inspect", "--format", "{{json .RepoDigests}}", ref))
 updates/guest.py	require(any(s.removeprefix("docker.io/") == ref.removeprefix("docker.io/") for s in refs),
@@ -385,7 +384,7 @@ updates/guest.py	digest = run("argon2", secrets.token_hex(16), "-id", "-t", "2",
 updates/guest.py	page = run("curl", "-qksS", "--noproxy", "*", "--max-time", "5", "--max-filesize", "1048576",
 updates/guest.py	"https://127.0.0.1:8000/admin")
 updates/guest.py	runner = (f"#!/bin/sh\nset -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
-updates/guest.py	f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} --latest "$@"\n').encode()
+updates/guest.py	f'exec /usr/bin/python3 -I /usr/local/bin/{payload.name} "$@"\n').encode()
 updates/guest.py	"docker": "Docker Engine", "haos": "Home Assistant OS", "jellyfin": "Jellyfin",
 updates/guest.py	APT = {
 updates/guest.py	"docker": ("docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"),
@@ -451,16 +450,6 @@ updates/guest.py	response = json.loads(run("qm", "guest", "exec", vmid, "--timeo
 updates/guest.py	NPM: Path("/app"), CWA: Path("/srv/cwa")}
 updates/guest.py	IMAGE = "docker.io/crocodilestick/calibre-web-automated@sha256:"
 updates/guest.py	BASELINE = {"adguard": "1.0.2", NPM: "2.17.1", Z2M: "2.14.4",
-updates/guest.py	RELEASE_API = f"https://api.github.com/repos/{PROJECT}/releases/latest"
-updates/guest.py	run("curl", "-qfsS", "--proto", "=https", "--connect-timeout", "15", "--max-time", "90",
-updates/guest.py	and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
-updates/guest.py	base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}"
-updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
-updates/guest.py	html_url=f"https://github.com/{PROJECT}/releases/tag/{tag}")))
-updates/guest.py	for tool in ("curl", "ssh-keygen"):
-updates/guest.py	and hint["html_url"] == f"https://github.com/{PROJECT}/releases/tag/{tag}",
-updates/guest.py	base = f"https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}"
-updates/guest.py	run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", PROJECT,
 updates/guest.py	info = json.loads(run("docker", "inspect", CWA))[0]
 updates/guest.py	and info["Image"] == run("docker", "image", "inspect", "--format", "{{.Id}}", ref).decode().strip()
 updates/guest.py	and sorted((m["Source"], m["Destination"], m["RW"]) for m in info["Mounts"]) ==
@@ -502,7 +491,6 @@ updates/guest.py	links += f"\nDocker Hub image\nhttps://hub.docker.com/r/crocodi
 updates/guest.py	source = release_links(app, target)
 updates/guest.py	prompt = (f"{name} {target}\n{source}\n"
 updates/guest.py	"A compromised source could supply malicious code with access to your data. "
-updates/guest.py	"Do you trust this source for this update?"))
 updates/guest.py	require(app in (NPM, Z2M) and re.fullmatch("[0-9a-f]{40}", commit), "Invalid source pin")
 updates/guest.py	git = work / "repo"
 updates/guest.py	run("git", "init", "--bare", "--template=", git)
@@ -547,17 +535,12 @@ updates/guest.py	if app == NPM:
 updates/guest.py	if unsigned and app in (NPM, Z2M) and not ensure_source_git(False):
 updates/guest.py	candidate = work / "source"
 updates/guest.py	run("docker", "pull", IMAGE + target, stream=True, limit=1800)
-updates/guest.py	Z2M: f"https://codeload.github.com/Koenkk/zigbee2mqtt/tar.gz/refs/tags/{target}",
-updates/guest.py	NPM: f"https://codeload.github.com/NginxProxyManager/nginx-proxy-manager/tar.gz/refs/tags/v{target}",
-updates/guest.py	download(url, work / "source.tar.gz", 256 << 20, row["sha256"])
-updates/guest.py	unpack(work / "source.tar.gz", candidate)
+updates/guest.py	require(unsigned and app in (NPM, Z2M), "Missing official source pin")
 updates/guest.py	if app in (NPM, Z2M):
 updates/guest.py	size = sum(int(run("du", "-sb", p).split()[0]) for p in paths)
 updates/guest.py	if app in APT:
-updates/guest.py	require(not ALPINE or app == "adguard", "APK does not accept manifests")
-updates/guest.py	require(app not in APT, "APT does not accept manifests")
 updates/guest.py	unsigned_consent(NPM, BASELINE[NPM], "0" * 40, preview=True)
-updates/guest.py	for cmd in ("curl", "runuser", "systemctl", *(("ssh-keygen",) if opts.approved else ("git", "gpgv"))):
+updates/guest.py	for cmd in ("curl", "runuser", "systemctl", "git", "gpgv"):
 vendor/core/api/api.func	_cs_source_func api/exitcodes.func
 vendor/core/api/api.func	_cs_source_func api/errorlog.func
 vendor/core/api/errorlog.func	'Using C?Python [0-9]' 'Creating virtual environment at' 'npm (warn|WARN) deprecated'
@@ -1217,4 +1200,4 @@ vm/docker-vm.sh	echo -e "${TAB}${YW}⚠️  Check progress: ${BL}cat /var/log/in
 vm/haos-vm.sh	source "${PXS_ROOT:?use the verified launcher}/lib/local.func" || exit 115
 vm/haos-vm.sh	_cs_source_func pve/vm-core.func
 vm/haos-vm.sh	URL="https://github.com/home-assistant/operating-system/releases/download/${BRANCH}/haos_ova-${BRANCH}.qcow2.xz"
-vm/haos-vm.sh	exec /usr/bin/python3 -I "$menu_home/guest.py" --latest --haos "$VMID" "$MAC" "\$@"
+vm/haos-vm.sh	exec /usr/bin/python3 -I "$menu_home/guest.py" --haos "$VMID" "$MAC" "\$@"

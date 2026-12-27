@@ -11,7 +11,9 @@ from unittest.mock import patch, Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "updates"))
-import guest as g
+import guest as local
+from legacy import load
+g = load("guest")
 
 KIT = ROOT / "release/v0.4.0"
 RAW = (KIT / "manifest.json").read_bytes()
@@ -160,9 +162,9 @@ class GuestLauncher(unittest.TestCase):
                              f'exec /usr/bin/python3 -I /usr/local/bin/.pxs-{sha}.py "$@"\n').encode())
         with patch.object(Path, "is_symlink", lambda p: p.name == "update"), \
                 patch.object(Path, "readlink", return_value=Path("Update")):
-            g.install_menu(self.folder)
-            g.install_menu(self.folder)
-        self.assertIn(' --latest "$@"', wrapper.read_text())
+            local.install_menu(self.folder)
+            local.install_menu(self.folder)
+        self.assertNotIn(' --latest "$@"', wrapper.read_text())
 
 
 if __name__ == "__main__":

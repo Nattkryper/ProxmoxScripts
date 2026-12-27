@@ -48,13 +48,10 @@ def inspect(files):
                                       line, re.I), "Unexpected dependency in local host tool")
             original = line
             if name == "updates/guest.py":
-                # Only the fixed release lookups and the signed data directory are allowed.
+                # Only the reviewed publisher lookups are allowed.
                 for allowed in ('https://api.github.com/repos/{repo}/git/ref/tags/{tag}',
                                 'https://api.github.com/repos/{repo}/releases/latest',
-                                'https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest',
-                                'https://api.github.com/repos/{PROJECT}/releases/latest',
-                                'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}/release/{tag}/{name}',
-                                'https://raw.githubusercontent.com/{PROJECT}/refs/tags/{tag}'):
+                                'https://api.github.com/repos/dani-garcia/vaultwarden/releases/latest'):
                     line = line.replace(allowed, "reviewed:" + allowed.split(".com/")[-1])
             require(not DENY.search(line), f"Forbidden construct {name}:{number} {line}")
             line = original

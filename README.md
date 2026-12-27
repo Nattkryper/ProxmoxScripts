@@ -2,6 +2,10 @@
 
 An independently maintained downstream of Proxmox Community Scripts. We keep the upstream terminal menus and installation engine, vendor the shared framework and remove its external reporting.
 
+## Local mode · v0.9.0 lab candidate
+
+Use the [local test instructions](docs/local-mode.md) on this branch. The test archive installs **pxs-test** on a Proxmox node or **update-test** inside a supported guest. Both run reviewed files locally. They never fetch our launcher, release metadata or migration catalog during use. The setup instructions below belong to v0.8.1 and still install the previous signed launchers.
+
 ## v0.8.1 · Graphical installs and maintenance
 
 Open **Node → Shell** as root and run `pxs1`. Existing graphical launchers automatically resolve the signed inventory. Older permanent text launchers still work in text mode. Use the setup below for blue menus. The menu includes nine installers and two optional host tools. Select **10 · Intel e1000e NIC Offloading Fix**. The [optional host tool](docs/intel-nic.md) starts with a read-only preview. Leave healthy NICs alone.

@@ -247,7 +247,6 @@ class Lab(unittest.TestCase):
         self.assertEqual(len(vw.RUST), 6)
         for name, digest in vw.RUST.items():
             self.assertIn(digest + "  https://static.rust-lang.org/dist/2026-10-15/" + name, lock)
-        self.assertEqual(vw.OWNER, (ROOT / "release/v0.2.0/allowed_signers").read_text().strip())
         unit = (ROOT / "install/vaultwarden-install.sh").read_text().split(
             ">/etc/systemd/system/vaultwarden.service\n")[1].split("EOF\n")[0]
         self.assertIn(hashlib.sha256(unit.encode()).hexdigest(), Path(vw.__file__).read_text())
@@ -262,10 +261,9 @@ class Lab(unittest.TestCase):
         self.run.return_value = valid.encode()
         vw.verify(self.work, vw.TAG_KEY, "sig", "file")
 
-    def test_unsigned_manifest(self):
-        self.run.side_effect = RuntimeError("bad signature")
-        with self.assertRaises(RuntimeError):
-            vw.approved(self.work, self.unit)
+    def test_no_owner_manifest_fallback(self):
+        self.assertFalse(hasattr(vw, "approved"))
+        self.assertFalse(hasattr(vw, "OWNER"))
 
     def test_bad_archive(self):
         archive = self.work / "bad.tar"

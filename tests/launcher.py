@@ -5,7 +5,6 @@ import json
 import os
 import sys
 from pathlib import Path
-import runpy
 import subprocess
 import tempfile
 import unittest
@@ -13,7 +12,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "release/v0.1.0"
-launcher = runpy.run_path(str(ROOT / "pxs1"))["prepare"]
+from legacy import load
+launcher = load("pxs1").prepare
 module = launcher.__globals__
 REAL = subprocess.run
 
